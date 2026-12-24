@@ -50,7 +50,7 @@ export class Sound {
     this.on = v; if (v) this.ctx.resume(); if (this.track || this.song) { if (v) (this.busy() ? this.song : this.track)?.play().catch(() => {}); else setTimeout(() => { if (!this.on) { this.track?.pause(); this.song?.pause(); } }, 500); }
     // a slow swell in, a quick clean fade out
     const n = this.ctx.currentTime, g = this.master.gain; if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(n); else g.cancelScheduledValues(n);
-    g.setTargetAtTime(v ? this.vol : 0, n, v ? (this.track && !this.heard ? 1.7 : .45) : .14); if (v) this.heard = true; this.emit();
+    g.setTargetAtTime(v ? this.vol : 0, n, v ? .45 : .14); if (v) this.heard = true; this.emit();
   }
   volume(x) { this.vol = x; try { localStorage.setItem('gravita-volume', x); } catch {} if (this.on) { const n = this.ctx.currentTime, g = this.master.gain; g.cancelScheduledValues(n); g.setTargetAtTime(x, n, .05); } this.emit(); }
   // the visitor's own choice is remembered for next time
