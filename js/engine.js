@@ -9,7 +9,7 @@ const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 
 const WHITE = C('#ffffff');
 const LEG = 1600;                       // distance between songs
 const LONG = { earth: 3.6 };            // some worlds lie farther out: how many times the usual distance and scroll
-const GLASS = .86;                      // the covers let a little of the scene behind them through
+const GLASS = .70;                      // the covers let a little of the scene behind them through
 const FARTHER = 2.3;                    // and how much longer the scroll there is
 const BASE = ['#080505', '#e0b48c', '#fff1e4'];   // colours outside any song's world
 const LEN = { dive: 125, travel: 150, dwell: 95, leave: 250, end: 230, rest: 40 };  // scroll length, in % of screen height
