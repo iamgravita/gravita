@@ -64,3 +64,7 @@ dialog ol a{display:grid;grid-template-columns:auto 1fr auto;align-items:center;
 @media(max-aspect-ratio:1/1){.place{margin-top:12px}}@media(max-height:520px){.place{display:block;margin-top:6px;font-size:13px}}
 .photos li span{display:block;font:inherit;letter-spacing:0;color:inherit}
 @media(max-aspect-ratio:1/1) and (max-height:720px){.panel h2{font-size:clamp(24px,8vw,34px)}.panel .rel{margin-top:4px}.place{margin-top:6px;font-size:14px}.panel .links{margin-top:8px;padding-bottom:0}.panel .line{display:none}}
+
+/* listen here, or on Spotify */
+.player .time{flex:none;min-width:2.6em;text-align:right;font-size:14px;font-variant-numeric:tabular-nums;color:#c9c7d4}.player{max-width:480px}.player canvas{min-width:0}.play.slow svg{opacity:.45}.links.plain{margin-top:10px}.links.plain span{border-bottom:1px solid #ffffff59;padding-bottom:3px;font-size:16px;transition:border-color .3s}.links.plain a:hover span{border-color:#fff}
+@media(max-aspect-ratio:1/1){.player{max-width:none}.links.plain{margin-top:4px;padding-bottom:0}.player .play{width:50px;height:50px}}

@@ -1,4 +1,5 @@
-// Sound: every world has its own ambient tone, and a preview if one is set in
+import { PEAKS } from './peaks.js';
+// Sound: every world has its own ambient tone, and its song if one is set in
 // catalog.js. A soundtrack, if set, plays across the whole journey instead of
 // the tones, and opens up as you slow down. A low wind rises with travel speed. Nothing plays until asked.
 export class Sound {
@@ -7,7 +8,7 @@ export class Sound {
     // fetch the whole song while the page loads, so it starts at once and loops cleanly on every browser
     if (this.trackUrl) this.ready = fetch(this.trackUrl).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(b => (this.blob = URL.createObjectURL(b))).catch(() => null);
     try { const v = parseFloat(localStorage.getItem('gravita-volume')); if (v >= 0 && v <= 1) this.vol = v; } catch {}
-    this.songs = songs.map(s => ({ url: s.preview, chord: s.chord || [98, 146.8, 220, 293.7], buf: null, peaks: null, loading: null, src: null, gain: null, lp: null, at: 0, started: 0, paused: false }));
+    this.songs = songs.map(s => ({ url: s.preview, title: s.title, album: s.release, cover: s.cover, chord: s.chord || [98, 146.8, 220, 293.7], dur: PEAKS[s.id]?.[0] || 0, peaks: PEAKS[s.id]?.[1] || null, at: 0 })); this.cur = -1; this.held = false;
     this.on = false; this.level = 0; this.listeners = new Set();
   }
   emit() { this.listeners.forEach(f => f()); }
@@ -24,6 +25,8 @@ export class Sound {
       this.trackF = c.createBiquadFilter(); this.trackF.type = 'lowpass'; this.trackF.frequency.value = 18000; this.trackG = c.createGain(); this.trackG.gain.value = .9;
       c.createMediaElementSource(this.track).connect(this.trackF).connect(this.trackG).connect(this.music);
     }
+    const e = this.song = new Audio(); e.preload = 'auto'; this.songG = c.createGain(); this.songG.gain.value = 0; c.createMediaElementSource(e).connect(this.songG).connect(this.music);
+    e.addEventListener('ended', () => this.over()); e.addEventListener('error', () => { if (e.src && this.cur >= 0) this.over(true); }); for (const k of ['playing', 'waiting']) e.addEventListener(k, () => { this.slow = k === 'waiting'; this.emit(); });
     // travel drone: filtered noise plus two low sines
     const n = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = n.getChannelData(0); let b = 0;
     for (let i = 0; i < d.length; i++) { b = (b + .02 * (Math.random() * 2 - 1)) / 1.02; d[i] = b * 3.2; }
@@ -42,20 +45,8 @@ export class Sound {
     });
     for (const f of [41.2, 61.9]) { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; g.gain.value = .035; o.connect(g).connect(this.master); o.start(); }
   }
-  async load(i) {
-    const t = this.songs[i]; if (!t || !t.url || t.buf) return;
-    if (!t.loading) t.loading = (async () => {
-      const data = await (await fetch(t.url)).arrayBuffer();
-      const dec = this.ctx || new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, 1, 44100);
-      t.buf = await new Promise((ok, no) => dec.decodeAudioData(data, ok, no));
-      const ch = t.buf.getChannelData(0), N = 72, w = Math.floor(ch.length / N); t.peaks = [];
-      for (let k = 0; k < N; k++) { let m = 0; for (let j = 0; j < w; j += 24) m += ch[k * w + j] ** 2; t.peaks.push(Math.sqrt(m / (w / 24))); }
-      const mx = Math.max(...t.peaks) || 1; t.peaks = t.peaks.map(v => v / mx); this.emit();
-    })().catch(() => { t.loading = null; t.failed = true; this.emit(); });
-    return t.loading;
-  }
   setOn(v) {
-    this.init(); this.on = v; if (v) this.ctx.resume(); if (this.track) { if (v) this.track.play().catch(() => {}); else setTimeout(() => { if (!this.on) this.track.pause(); }, 500); }
+    this.init(); this.on = v; if (v) this.ctx.resume(); if (this.track || this.song) { if (v) (this.busy() ? this.song : this.track)?.play().catch(() => {}); else setTimeout(() => { if (!this.on) { this.track?.pause(); this.song?.pause(); } }, 500); }
     // a slow swell in, a quick clean fade out
     const n = this.ctx.currentTime, g = this.master.gain; if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(n); else g.cancelScheduledValues(n);
     g.setTargetAtTime(v ? this.vol : 0, n, v ? (this.track && !this.heard ? 1.7 : .45) : .14); if (v) this.heard = true; this.emit();
@@ -76,37 +67,50 @@ export class Sound {
     const go = e => { if (e.target.closest?.('.snd,.vol')) { off(); this.waiting = false; return; } attempt(); };
     if (!(await attempt()) && !this.on) { this.waiting = true; EV.forEach(n => addEventListener(n, go, true)); this.emit(); }
   }
-  // quiet while the tab is hidden, and while someone is off listening on Spotify
-  rest(v) { if (!this.ctx || !this.on) return; if (v) { this.track?.pause(); this.ctx.suspend(); } else { this.ctx.resume(); this.track?.play().catch(() => {}); } }
-  playing(i) { return this.on && !this.songs[i].paused; }
-  toggle(i) { const t = this.songs[i]; if (!this.on) { t.paused = false; this.setOn(true); } else { if (!t.paused) this.stop(i); t.paused = !t.paused; } this.emit(); }
-  start(i) {
-    const t = this.songs[i], c = this.ctx; if (!t.buf || t.src) return;
-    t.src = c.createBufferSource(); t.src.buffer = t.buf; t.src.loop = true;
-    t.gain = c.createGain(); t.gain.gain.value = 0; t.lp = c.createBiquadFilter(); t.lp.type = 'lowpass'; t.lp.frequency.value = 300;
-    t.src.connect(t.lp).connect(t.gain).connect(this.music); t.src.start(0, t.at % t.buf.duration); t.started = c.currentTime - t.at;
+  // quiet while the tab is hidden, unless a song was chosen: that keeps playing
+  rest(v) {
+    if (!this.ctx || !this.on) return; if (v && this.busy()) return;
+    if (v) { this.track?.pause(); this.ctx.suspend(); } else { this.ctx.resume(); if (!this.busy()) this.track?.play().catch(() => {}); }
   }
-  stop(i) {
-    const t = this.songs[i]; if (!t.src) return; t.at = this.pos(i); const { src, gain } = t, n = this.ctx.currentTime;
-    gain.gain.cancelScheduledValues(n); gain.gain.setTargetAtTime(0, n, .06); src.stop(n + .4); t.src = null;
+  // One streaming player for all songs: a song downloads only once someone presses play
+  busy() { return this.cur >= 0 && !this.held; }
+  playing(i) { return this.on && this.cur === i && !this.held; }
+  toggle(i) {
+    const t = this.songs[i]; if (!t?.url) return; this.init(); const e = this.song;
+    if (this.playing(i)) { this.held = true; t.at = e.currentTime; this.songG.gain.setTargetAtTime(0, this.ctx.currentTime, .05); setTimeout(() => { if (this.held) e.pause(); }, 260); this.bed(true); return this.emit(); }
+    if (this.cur !== i) { if (this.cur >= 0) this.songs[this.cur].at = e.currentTime; this.cur = i; t.failed = false; e.src = t.url; if (t.at > 0) this.jump(t.at); }
+    this.held = false; this.ctx.resume(); e.play().catch(err => { if (err.name === 'NotAllowedError') { this.held = true; this.emit(); } });
+    this.songG.gain.cancelScheduledValues(0); this.songG.gain.setTargetAtTime(1, this.ctx.currentTime, .05);
+    this.waiting = false; if (!this.on) this.setOn(true); this.bed(false);
+    if ('mediaSession' in navigator) try { const m = navigator.mediaSession; m.metadata = new MediaMetadata({ title: t.title, artist: 'GRAVITA', album: t.album, artwork: [{ src: new URL(t.cover, location.href).href, sizes: '1984x1984', type: 'image/jpeg' }] }); m.setActionHandler('play', () => { if (!this.playing(i)) this.toggle(i); }); m.setActionHandler('pause', () => { if (this.playing(i)) this.toggle(i); }); } catch {}
+    this.emit();
   }
-  pos(i) { const t = this.songs[i]; return t.buf ? (t.src ? (this.ctx.currentTime - t.started) : t.at) % t.buf.duration : 0; }
-  seek(i, f) { const t = this.songs[i]; if (!t.buf) return; const was = !!t.src; if (was) this.stop(i); t.at = f * t.buf.duration; if (was) this.start(i); this.emit(); }
+  // the site's own music: fades away under a chosen song and comes back after it
+  bed(v) {
+    if (!this.track) return; const g = this.trackG.gain, n = this.ctx.currentTime; clearTimeout(this.bedT); g.cancelScheduledValues(n); g.setTargetAtTime(v ? .9 : 0, n, v ? .9 : .25);
+    if (v) { if (this.on && !document.hidden) this.track.play().catch(() => {}); } else this.bedT = setTimeout(() => { if (this.busy()) this.track.pause(); }, 1600);
+  }
+  over(bad) { const t = this.songs[this.cur]; if (!t) return; t.at = 0; if (bad) t.failed = true; this.cur = -1; this.held = false; this.bed(true); if (document.hidden) this.rest(true); this.emit(); }
+  length(i) { const t = this.songs[i]; return t.dur || (this.cur === i && this.song?.duration) || 0; }
+  pos(i) { return this.cur === i && this.song ? (this.wish ?? this.song.currentTime) : this.songs[i].at; }
+  // some hosts cannot jump into the middle of a file: then take the whole song once
+  async jump(x) {
+    const e = this.song, i = this.cur, t = this.songs[i]; this.wish = x; const done = () => { if (this.cur === i) this.wish = undefined; };
+    if (e.readyState < 1) await new Promise(ok => e.addEventListener('loadedmetadata', ok, { once: true })); if (this.cur !== i) return;
+    const can = () => { for (let k = 0; k < e.seekable.length; k++) if (x >= e.seekable.start(k) - .1 && x <= e.seekable.end(k) + .1) return true; };
+    if (can()) { e.currentTime = x; await new Promise(ok => { e.addEventListener('seeked', ok, { once: true }); setTimeout(ok, 2500); }); if (this.cur !== i || Math.abs(e.currentTime - x) < 4) return done(); }
+    try { const u = t.blob ||= URL.createObjectURL(await (await fetch(t.url)).blob()); if (this.cur !== i) return; e.src = u; await new Promise(ok => e.addEventListener('loadedmetadata', ok, { once: true })); e.currentTime = x; if (!this.held) await e.play(); } catch {} done();
+  }
+  seek(i, f) { const x = f * this.length(i); if (this.cur === i) this.jump(x); else this.songs[i].at = x; this.emit(); }
   // near: 0..1 per song, speed: 0..1
   update(near, speed) {
-    near.forEach((n, i) => { if (n > .001) this.load(i); });
     if (!this.ctx) { this.level *= .9; return; }
     const now = this.ctx.currentTime;
-    near.forEach((n, i) => {
-      const t = this.songs[i];
-      if (this.on && !t.paused && n > .01) { this.start(i); if (t.src) { t.gain.gain.setTargetAtTime(n * n, now, .12); t.lp.frequency.setTargetAtTime(260 + 19000 * n ** 3, now, .1); } }
-      else if (t.src) this.stop(i);
-    });
-    if (this.track) { const own = Math.max(0, ...near.map((n, i) => this.songs[i].src ? n : 0)); this.trackG.gain.setTargetAtTime(1 - own, now, .4); this.trackF.frequency.setTargetAtTime(18000 * Math.pow(.09, speed), now, .18); }
-    this.pads.forEach((p, i) => { const n = this.songs[i].url || this.trackUrl ? 0 : near[i]; p.g.gain.setTargetAtTime(n * .8, now, .7); p.lp.frequency.setTargetAtTime(320 + 900 * n + speed * 1200, now, .4); });
-    this.windF.frequency.setTargetAtTime(80 + speed * 1500, now, .15); this.windG.gain.setTargetAtTime(.10 + speed * .5, now, .15);
+    if (this.track) { this.trackF.frequency.setTargetAtTime(18000 * Math.pow(.09, speed), now, .18); }
+    this.pads.forEach((p, i) => { const n = this.busy() || this.trackUrl ? 0 : near[i]; p.g.gain.setTargetAtTime(n * .8, now, .7); p.lp.frequency.setTargetAtTime(320 + 900 * n + speed * 1200, now, .4); });
+    this.windF.frequency.setTargetAtTime(80 + speed * 1500, now, .15); this.windG.gain.setTargetAtTime((.10 + speed * .5) * (this.busy() ? .25 : 1), now, .15);  // leave a chosen song clean
     this.an.getByteFrequencyData(this.bins); let s = 0; for (let k = 1; k < 5; k++) s += this.bins[k];
     const raw = Math.pow(s / 4 / 255, 3.2); this.avg = (this.avg || 0) + (raw - (this.avg || 0)) * .03;  // follow the hits, not the overall loudness
-    const v = !this.on ? 0 : this.songs.some(t => t.src) || (this.track && this.trackUrl) ? Math.min(1, raw * .3 + Math.max(0, raw - this.avg) * 2.4) : .10 + .10 * Math.sin(now * .9); this.level += (v - this.level) * (v > this.level ? .5 : .12);
+    const v = !this.on ? 0 : this.busy() || (this.track && this.trackUrl) ? Math.min(1, raw * .3 + Math.max(0, raw - this.avg) * 2.4) : .10 + .10 * Math.sin(now * .9); this.level += (v - this.level) * (v > this.level ? .5 : .12);
   }
 }

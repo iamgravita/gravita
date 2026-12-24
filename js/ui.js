@@ -16,30 +16,30 @@ const Wordmark = ({ tm }) => html`<svg class="wm" viewBox="0 0 796 38.6" role="i
 const Title = ({ text }) => html`<h2 aria-label=${text}><span aria-hidden="true">${[...text.toUpperCase()].map((c, i) => c === 'A' ? html`<svg key=${i} viewBox="0 0 66 70"><path d="M2.6 70L33 4L63.4 70"/></svg>` : c)}</span></h2>`;
 const Icon = () => html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5l9 5.5-9 5.5z" /></svg>`;
 
-const Listen = ({ url, title }) => html`<p class="links"><a class="main" href=${url} target="_blank" rel="noopener" aria-label=${`Listen to ${title} on Spotify`}><${Icon} /><span>Listen on Spotify</span></a></p>`;
+const Listen = ({ url, title, plain }) => html`<p class=${plain ? 'links plain' : 'links'}><a class="main" href=${url} target="_blank" rel="noopener" aria-label=${`Listen to ${title} on Spotify`}>${!plain && html`<${Icon} />`}<span>Listen on Spotify</span></a></p>`;
 
 // the visitor's own clock, beside the live Earth
 const Now = () => { const [, t] = useState(0); useEffect(() => { const i = setInterval(() => t(x => x + 1), 10000); return () => clearInterval(i); }, []); return `${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} your time`; };
 
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function Player({ i, song, sound }) {
-  const cv = useRef(), [, tick] = useState(0), t = sound.songs[i], on = sound.playing(i) && !!t.buf;
+  const cv = useRef(), tm = useRef(), [, tick] = useState(0), t = sound.songs[i], on = sound.playing(i);
   useEffect(() => { const f = () => tick(x => x + 1); sound.listeners.add(f); return () => sound.listeners.delete(f); }, []);
   useEffect(() => {
     let raf; const draw = () => {
       raf = requestAnimationFrame(draw); const c = cv.current; if (!c || c.closest('.panel').style.visibility === 'hidden') return;
-      const w = c.clientWidth, h = c.clientHeight, r = Math.min(2, devicePixelRatio); if (c.width !== Math.round(w * r)) { c.width = w * r; c.height = h * r; }
-      const x = c.getContext('2d'); x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, w, h);
-      const N = 72, f = t.buf ? sound.pos(i) / t.buf.duration : 0;
-      for (let k = 0; k < N; k++) { const p = t.peaks ? t.peaks[k] : .04, past = k / N < f, a = Math.max(1.5, p * p * h * .9 * (past && on ? 1 + sound.level * .4 : 1)); x.fillStyle = past ? song.colors[2] : 'rgba(255,255,255,.34)'; x.fillRect(k / N * w, (h - a) / 2, Math.max(1, w / N * .42), a); }
-      c.setAttribute('aria-valuenow', Math.round(f * 100));
+      const w = c.clientWidth, h = c.clientHeight, r = Math.min(3, devicePixelRatio); if (c.width !== Math.round(w * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); }
+      const x = c.getContext('2d'), P = t.peaks, N = Math.min(96, Math.floor(w / 4)), len = sound.length(i), at = sound.pos(i), f = len ? at / len : 0, live = sound.playing(i); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height);
+      for (let k = 0; k < N; k++) { const p = P ? P[Math.floor((k + .5) / N * P.length)] : .3, past = (k + .5) / N < f, a = Math.max(2 * r, p * p * h * r * .92 * (past && live ? 1 + sound.level * .25 : 1)), q = Math.round(k / N * c.width), b = Math.max(1, Math.round(1.6 * r)); x.fillStyle = past ? song.colors[2] : 'rgba(255,255,255,.36)'; x.fillRect(q, Math.round((c.height - a) / 2), b, Math.round(a)); }
+      c.setAttribute('aria-valuenow', Math.round(f * 100)); const s = f || live ? clock(at) : clock(len); if (tm.current && tm.current.textContent !== s) tm.current.textContent = s;
     }; draw(); return () => cancelAnimationFrame(raf);
   }, []);
   if (!song.preview) return null;
-  const seek = e => { const b = cv.current.getBoundingClientRect(); sound.seek(i, Math.min(.999, Math.max(0, (e.clientX - b.left) / b.width))); if (!sound.playing(i)) sound.toggle(i); };
-  const key = e => { const d = { ArrowRight: .05, ArrowLeft: -.05 }[e.key]; if (d && t.buf) { e.preventDefault(); sound.seek(i, (sound.pos(i) / t.buf.duration + d + 1) % 1); } };
-  return html`<div class="player"><button type="button" class="play" aria-label=${`${on ? 'Pause' : 'Play'} preview of ${song.title}`} onClick=${() => sound.toggle(i)}>
+  const seek = e => { const b = cv.current.getBoundingClientRect(); sound.seek(i, Math.min(.995, Math.max(0, (e.clientX - b.left) / b.width))); if (!sound.playing(i)) sound.toggle(i); };
+  const key = e => { const d = { ArrowRight: 5, ArrowLeft: -5 }[e.key], n = sound.length(i); if (d && n) { e.preventDefault(); sound.seek(i, Math.min(.995, Math.max(0, (sound.pos(i) + d) / n))); } };
+  return html`<div class="player"><button type="button" class=${`play${on && sound.slow ? ' slow' : ''}`} aria-label=${`${on ? 'Pause' : 'Play'} ${song.title}`} onClick=${() => sound.toggle(i)}>
     <svg viewBox="0 0 24 24" aria-hidden="true">${on ? html`<path d="M9 7v10M15 7v10" />` : html`<path d="M9 6.5l9 5.5-9 5.5z" />`}</svg></button>
-    ${t.failed ? html`<p>Preview unavailable</p>` : html`<canvas ref=${cv} tabIndex="0" role="slider" aria-label=${`Position in ${song.title}`} aria-valuemin="0" aria-valuemax="100" onPointerDown=${seek} onKeyDown=${key}></canvas>`}</div>`;
+    ${t.failed ? html`<p>This song could not load. Press play to try again.</p>` : html`<canvas ref=${cv} tabIndex="0" role="slider" aria-label=${`Position in ${song.title}`} aria-valuemin="0" aria-valuemax="100" onClick=${seek} onKeyDown=${key}></canvas><span class="time" ref=${tm}></span>`}</div>`;
 }
 
 export function App({ engine, sound }) {
@@ -52,7 +52,7 @@ export function App({ engine, sound }) {
       const S = e.S; show(H, ss(23.5, 26.6, S.d) * S.intro, (27 - S.d) * 22);
       e.worlds.forEach((W, i) => { const s = S.z - W.z; show(panels[i], ss(24, 14.2, s) * ss(6.5, 9, s), (s - 11) * 7 * (s > 14 ? 1 : .35)); });
       show(end, ss(.82, 1, S.fin) * ss(40, 25, S.d)); nav.classList.toggle('in', S.d < 22 || S.z < -10);
-      if (bars.current && sound.track) bars.current.parentNode.style.setProperty('--t', sound.track.currentTime / (sound.track.duration || 1)); if (bars.current) bars.current.style.setProperty('--l', sound.on ? .35 + sound.level * 1.1 : .12);
+      if (bars.current && sound.track) bars.current.parentNode.style.setProperty('--t', sound.cur >= 0 && !sound.held ? sound.pos(sound.cur) / (sound.length(sound.cur) || 1) : sound.track.currentTime / (sound.track.duration || 1)); if (bars.current) bars.current.style.setProperty('--l', sound.on ? .35 + sound.level * 1.1 : .12);
     };
     engine.frame(0);
     const f = () => redraw(x => x + 1); sound.listeners.add(f);
@@ -75,13 +75,13 @@ export function App({ engine, sound }) {
     <header><a href="#" class="home" aria-label="GRAVITA, back to the beginning" onClick=${go(-1)}><${Wordmark} /></a>
       <nav><button type="button" onClick=${() => dlg.current.showModal()}>Music</button>
         <label class=${`vol${on ? ' in' : ''}`}><span>Volume</span><input id="volume" type="range" min="0" max="1" step="0.01" value=${sound.vol} tabIndex=${on ? 0 : -1} style=${{ '--v': sound.vol }} onInput=${e => sound.volume(+e.target.value)} onChange=${() => {}} /></label>
-        <button type="button" class=${`snd${sound.trackUrl ? ' song' : ''}`} aria-pressed=${on} aria-label=${on ? 'Turn sound off' : 'Turn sound on'} onClick=${() => sound.press()}><i ref=${bars} aria-hidden="true"><b/><b/><b/><b/></i><span>${sound.waiting ? 'Tap for sound' : sound.trackUrl && sound.title ? (on ? sound.title : 'Paused') : on ? 'Sound on' : 'Sound off'}</span></button></nav></header>
+        <button type="button" class=${`snd${sound.trackUrl ? ' song' : ''}`} aria-pressed=${on} aria-label=${on ? 'Turn sound off' : 'Turn sound on'} onClick=${() => sound.press()}><i ref=${bars} aria-hidden="true"><b/><b/><b/><b/></i><span>${sound.waiting ? 'Tap for sound' : sound.trackUrl && sound.title ? (on ? (sound.cur >= 0 && !sound.held ? D.songs[sound.cur].title : sound.title) : 'Paused') : on ? 'Sound on' : 'Sound off'}</span></button></nav></header>
     <main>
       <section class="hero" ref=${hero}><h1><${Wordmark} tm=${true} /></h1><p class="tag">${D.tagline}</p><button type="button" class="cue" onClick=${() => engine.travel(0)}><span>Scroll to Explore</span><i/></button></section>
       ${D.songs.map((s, i) => html`<section key=${s.id} class=${`panel ${i % 2 ? 'l' : 'r'}`} style=${{ '--c': s.colors[2], visibility: 'hidden' }} aria-label=${s.title}>
         <${Title} text=${s.title} /><p class="rel">${s.release}</p>${s.date && html`<p class="line">${s.date}</p>`}
         ${SKIES[s.world] && html`<p class="place"><a href=${SKIES[s.world].url} target="_blank" rel="noopener"><b>${SKIES[s.world].name}</b>, ${s.world === 'earth' ? html`<${Now} />` : SKIES[s.world].far}</a><small>Image: ${SKIES[s.world].credit}</small></p>`}
-        <${Player} i=${i} song=${s} sound=${sound} /><${Listen} url=${s.spotify} title=${s.title} />
+        <${Player} i=${i} song=${s} sound=${sound} /><${Listen} url=${s.spotify} title=${s.title} plain=${!!s.preview} />
         ${D.sampleNote && html`<p class="note">${D.sampleNote}</p>`}</section>`)}
       <section class="end" style=${{ visibility: 'hidden' }}><h2>Music unites.</h2><p>Choose a cover to travel back to its world</p><${Listen} url=${D.spotify} title=${D.artist} />
         <footer><span>© ${new Date().getFullYear()} ${D.artist}™</span>${social.map(s => html`<a key=${s.label} href=${s.url} target="_blank" rel="noopener">${s.label}</a>`)}<button type="button" onClick=${() => { dlg.current.showModal(); dlg.current.querySelector('.photos').scrollIntoView(); }}>Image credits</button><button type="button" onClick=${go(-1)}>Back to the beginning</button></footer></section>
