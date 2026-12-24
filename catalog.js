@@ -22,7 +22,8 @@ window.GRAVITA = {
   // Music for the whole site. src is an MP3 in /audio, for example
   // "audio/origin.mp3". It starts by itself, or on the visitor's first tap
   // where the browser blocks autoplay. Leave src "" for ambient tones.
-  soundtrack: { src: "audio/origin.mp3", title: "Origin", volume: 0.8 },
+  // This file is Origin from 0:18 onward.
+  soundtrack: { src: "audio/origin-18.mp3", title: "Origin", volume: 0.8 },
 
   // Footer links. Only entries with a url are shown.
   social: [

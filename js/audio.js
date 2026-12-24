@@ -46,7 +46,8 @@ export class Sound {
     for (const f of [41.2, 61.9]) { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; g.gain.value = .035; o.connect(g).connect(this.master); o.start(); }
   }
   setOn(v) {
-    this.init(); this.on = v; if (v) this.ctx.resume(); if (this.track || this.song) { if (v) (this.busy() ? this.song : this.track)?.play().catch(() => {}); else setTimeout(() => { if (!this.on) { this.track?.pause(); this.song?.pause(); } }, 500); }
+    this.init(); if (v) { this.waiting = false; try { navigator.audioSession.type = 'playback'; } catch {} }  // iPhone: play like a music app, also with the ring switch on silent
+    this.on = v; if (v) this.ctx.resume(); if (this.track || this.song) { if (v) (this.busy() ? this.song : this.track)?.play().catch(() => {}); else setTimeout(() => { if (!this.on) { this.track?.pause(); this.song?.pause(); } }, 500); }
     // a slow swell in, a quick clean fade out
     const n = this.ctx.currentTime, g = this.master.gain; if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(n); else g.cancelScheduledValues(n);
     g.setTargetAtTime(v ? this.vol : 0, n, v ? (this.track && !this.heard ? 1.7 : .45) : .14); if (v) this.heard = true; this.emit();
@@ -59,13 +60,12 @@ export class Sound {
   async auto() {
     if (!this.trackUrl) return; try { if (localStorage.getItem('gravita-sound') === 'off') return; } catch {}
     const EV = ['pointerup', 'touchend', 'click', 'keydown'], off = () => EV.forEach(n => removeEventListener(n, go, true));
-    const attempt = async () => {
-      this.init(); try { await Promise.race([Promise.all([this.track.play(), this.ctx.resume()]), new Promise((_, no) => setTimeout(no, 700))]); } catch {}
-      if (this.ctx.state === 'running' && !this.track.paused) { off(); this.waiting = false; if (!this.on) this.setOn(true); return true; }
-      this.track.pause(); return false;
-    };
-    const go = e => { if (e.target.closest?.('.snd,.vol')) { off(); this.waiting = false; return; } attempt(); };
-    if (!(await attempt()) && !this.on) { this.waiting = true; EV.forEach(n => addEventListener(n, go, true)); this.emit(); }
+    // no time limit and no cancelling: on a slow connection the song may need a while, and one tap arrives here as several events
+    const check = () => { if (this.on || this.track.paused || this.ctx.state !== 'running') return; off(); this.waiting = false; this.setOn(true); };
+    const start = () => { this.init(); this.ctx.onstatechange = check; this.ctx.resume().then(check, () => {}); return this.track.play().then(check, () => {}); };
+    const go = e => { if (this.on || e.target.closest?.('.snd,.vol')) { off(); this.waiting = false; return; } start(); };
+    EV.forEach(n => addEventListener(n, go, true)); start();
+    setTimeout(() => { if (!this.on && !this.busy()) { this.waiting = true; this.emit(); } }, 700);
   }
   // quiet while the tab is hidden, unless a song was chosen: that keeps playing
   rest(v) {
