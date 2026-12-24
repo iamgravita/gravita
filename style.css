@@ -77,3 +77,4 @@ header .home{width:136px}nav{gap:22px}header .vol,header .vol.in{display:none}.s
 .panel .player{margin-top:18px;gap:16px}.panel .links.plain{margin-top:6px}.panel::before{inset:50% 0 0}
 .end h2{font-size:clamp(34px,10.5vw,46px)}}
 @media(max-width:480px){header:not(.in) .wait{gap:10px}header:not(.in) .wait span{position:static;clip-path:none;width:auto;height:auto;white-space:nowrap}}
+@media(max-width:480px){header:not(.in):has(.wait) nav{flex:none}header:not(.in) .wait{margin-right:0}header:not(.in) .wait::after{left:0;right:0}}
