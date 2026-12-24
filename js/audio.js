@@ -7,7 +7,7 @@ export class Sound {
     const st = soundtrack || {}; this.trackUrl = st.src || ''; this.title = st.title || ''; this.vol = st.volume ?? .8; this.waiting = false;
     // fetch the whole song while the page loads, so it starts at once and loops cleanly on every browser
     if (this.trackUrl) this.ready = fetch(this.trackUrl).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(b => (this.blob = URL.createObjectURL(b))).catch(() => null);
-    try { const v = parseFloat(localStorage.getItem('gravita-volume')); if (v >= 0 && v <= 1) this.vol = v; } catch {}
+    try { const v = parseFloat(localStorage.getItem('gravita-volume')); if (v >= .05 && v <= 1) this.vol = v; } catch {}
     this.songs = songs.map(s => ({ url: s.preview, title: s.title, album: s.release, cover: s.cover, chord: s.chord || [98, 146.8, 220, 293.7], dur: PEAKS[s.id]?.[0] || 0, peaks: PEAKS[s.id]?.[1] || null, at: 0 })); this.cur = -1; this.held = false;
     this.on = false; this.level = 0; this.listeners = new Set();
   }
@@ -53,12 +53,12 @@ export class Sound {
     g.setTargetAtTime(v ? this.vol : 0, n, v ? .45 : .14); if (v) this.heard = true; this.emit();
   }
   volume(x) { this.vol = x; try { localStorage.setItem('gravita-volume', x); } catch {} if (this.on) { const n = this.ctx.currentTime, g = this.master.gain; g.cancelScheduledValues(n); g.setTargetAtTime(x, n, .05); } this.emit(); }
-  // the visitor's own choice is remembered for next time
-  press() { this.setOn(!this.on); this.waiting = false; try { localStorage.setItem('gravita-sound', this.on ? 'on' : 'off'); } catch {} this.emit(); }
+  // pausing lasts for this visit only
+  press() { this.setOn(!this.on); this.waiting = false; this.emit(); }
   // Start on arrival. Most browsers refuse until the visitor touches the page,
   // so if that happens the first tap, click or key starts it instead.
   async auto() {
-    if (!this.trackUrl) return false; try { if (localStorage.getItem('gravita-sound') === 'off') return false; } catch {}
+    if (!this.trackUrl) return false; try { localStorage.removeItem('gravita-sound'); } catch {}  // every visit starts with music, even if it was paused last time
     const EV = ['pointerup', 'touchend', 'click', 'keydown'], off = () => EV.forEach(n => removeEventListener(n, go, true));
     // no time limit and no cancelling: on a slow connection the song may need a while, and one tap arrives here as several events
     const check = () => { if (this.on || this.track.paused || this.ctx.state !== 'running') return; off(); this.waiting = false; if (this.track.currentTime > .3) this.track.currentTime = 0; this.setOn(true); };  // some browsers run the song silently before sound is allowed: begin again at the first audible moment
