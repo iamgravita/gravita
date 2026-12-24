@@ -61,7 +61,7 @@ export class Sound {
     if (!this.trackUrl) return; try { if (localStorage.getItem('gravita-sound') === 'off') return; } catch {}
     const EV = ['pointerup', 'touchend', 'click', 'keydown'], off = () => EV.forEach(n => removeEventListener(n, go, true));
     // no time limit and no cancelling: on a slow connection the song may need a while, and one tap arrives here as several events
-    const check = () => { if (this.on || this.track.paused || this.ctx.state !== 'running') return; off(); this.waiting = false; this.setOn(true); };
+    const check = () => { if (this.on || this.track.paused || this.ctx.state !== 'running') return; off(); this.waiting = false; if (this.track.currentTime > .3) this.track.currentTime = 0; this.setOn(true); };  // some browsers run the song silently before sound is allowed: begin again at the first audible moment
     const start = () => { this.init(); this.ctx.onstatechange = check; this.ctx.resume().then(check, () => {}); return this.track.play().then(check, () => {}); };
     const go = e => { if (this.on || e.target.closest?.('.snd,.vol')) { off(); this.waiting = false; return; } start(); };
     EV.forEach(n => addEventListener(n, go, true)); start();
