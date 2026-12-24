@@ -50,7 +50,7 @@ export function App({ engine, sound }) {
     const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     engine.on.frame = e => {
       const S = e.S; show(H, ss(23.5, 26.6, S.d) * S.intro, (27 - S.d) * 22);
-      e.worlds.forEach((W, i) => { const s = S.z - W.z; show(panels[i], ss(24, 14.2, s) * ss(6.5, 9, s), (s - 11) * 7 * (s > 14 ? 1 : .35)); });
+      e.worlds.forEach((W, i) => { const s = S.z - W.z; show(panels[i], ss(24, 14.2, s) * ss(6.5, 9, s) * (i === e.n - 1 ? 1 - ss(.012, .075, S.away) : 1), (s - 11) * 7 * (s > 14 ? 1 : .35)); });
       show(end, ss(.82, 1, S.fin) * ss(40, 25, S.d)); nav.classList.toggle('in', S.d < 22 || S.z < -10);
       if (bars.current && sound.track) bars.current.parentNode.style.setProperty('--t', sound.cur >= 0 && !sound.held ? sound.pos(sound.cur) / (sound.length(sound.cur) || 1) : sound.track.currentTime / (sound.track.duration || 1)); if (bars.current) bars.current.style.setProperty('--l', sound.on ? .35 + sound.level * 1.1 : .12);
     };

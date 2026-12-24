@@ -25,17 +25,17 @@ export const FAR_FS = /* glsl */`varying vec3 vC;varying float vA,vB;void main()
 
 // Stars you fly through. Each quad is stretched between where the star is and
 // where it was a moment ago, so speed itself draws the hyperspace streaks.
-export const WARP_VS = /* glsl */`attribute vec3 aO;attribute vec3 aR;uniform float uZ,uStretch,uL,uO,uThin;uniform vec2 uRes;
+export const WARP_VS = /* glsl */`attribute vec3 aO;attribute vec3 aR;uniform float uZ,uStretch,uL,uO,uThin,uRise;uniform vec2 uRes;
 uniform vec3 uCam,uTint;varying vec2 vP;varying vec3 vC;varying float vA;varying float vAsp;
 void main(){float d=mod(uZ-aO.z,uL);float s=clamp(uStretch,-uL*.5,uL*.5)*(.4+aR.y);
-  float d0=max(d,.6),d1=max(d+abs(s),.7);
-  vec4 a=projectionMatrix*viewMatrix*vec4(aO.xy,uCam.z-d0,1.),b=projectionMatrix*viewMatrix*vec4(aO.xy,uCam.z-d1,1.);
+  vec2 P=vec2(aO.x,mod(aO.y-uRise+420.,840.)-420.);float d0=max(d,.6),d1=max(d+abs(s),.7);
+  vec4 a=projectionMatrix*viewMatrix*vec4(P,uCam.z-d0,1.),b=projectionMatrix*viewMatrix*vec4(P,uCam.z-d1,1.);
   if(a.w<.1||b.w<.1){gl_Position=vec4(2.);return;}
   vec2 pa=a.xy/a.w*uRes*.5,pb=b.xy/b.w*uRes*.5;vec2 dir=pa-pb;float len=length(dir);dir=len>.01?dir/len:vec2(1,0);
   float w=clamp((.34+pow(aR.x,5.)*1.25)*(1.+52./(d0+10.)),.55,3.4)*uRes.y/900.;w=max(w,1.05);
   vec2 n=vec2(-dir.y,dir.x);vec2 q=mix(pb-dir*w,pa+dir*w,position.x)+n*w*position.y;
-  gl_Position=vec4(q/(uRes*.5),mix(b.z/b.w,a.z/a.w,position.x),1.);vP=vec2(position.x,position.y);vAsp=(len+2.*w)/w;
-  float fog=smoothstep(uL,uL*.45,d)*smoothstep(1.,10.,d);fog*=mix(1.,smoothstep(uL*.80,uL*.30,d),clamp(abs(uStretch)/60.,0.,1.));
+  gl_Position=vec4(q/(uRes*.5),.9999,1.);vP=vec2(position.x,position.y);vAsp=(len+2.*w)/w;
+  float fog=smoothstep(uL,uL*.45,d)*smoothstep(1.,10.,d);fog*=mix(1.,smoothstep(420.,340.,abs(P.y)),clamp(min(uRise,840.-uRise)/60.,0.,1.));fog*=mix(1.,smoothstep(uL*.80,uL*.30,d),clamp(abs(uStretch)/60.,0.,1.));
   vA=fog*uO*mix(.20,1.,pow(aR.x,1.8))*mix(1.,.85,clamp(len/80.,0.,1.))*mix(1.,smoothstep(.62,.74,fract(aR.y*7.31+aR.z*3.7)),uThin);vC=mix(mix(vec3(.66,.78,1.),vec3(1.),smoothstep(0.,.55,aR.z)),vec3(1.,.74,.50),smoothstep(.72,1.,aR.z));}`;
 export const WARP_FS = /* glsl */`varying vec2 vP;varying vec3 vC;varying float vA;varying float vAsp;
 void main(){float x=vP.x*vAsp;float e=min(x,vAsp-x);float cap=length(vec2(max(0.,1.-e),vP.y));
@@ -49,13 +49,19 @@ export const BILL_VS = /* glsl */`varying vec2 vUv;varying float vD;uniform floa
 const TRI = /* glsl */`uniform sampler2D uN,uNM;vec4 tri(vec3 d,float s){vec3 w=pow(abs(normalize(d)),vec3(3.));w/=w.x+w.y+w.z;return texture2D(uNM,d.yz*s)*w.x+texture2D(uNM,d.xz*s+.3)*w.y+texture2D(uNM,d.xy*s+.6)*w.z;}`;
 
 // Bright point with fine diffraction spikes.
-export const ART_VS = /* glsl */`varying vec2 vUv;varying vec3 vN,vW,vO;void main(){vUv=uv;vO=normal;vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
-export const ART_FS = /* glsl */`varying vec2 vUv;varying vec3 vN,vW,vO;uniform sampler2D uMap;uniform vec3 uB,uC;uniform float uO,uBeat,uHas,uBack;uniform vec2 uPt;
+export const ART_VS = /* glsl */`varying vec2 vUv;varying vec3 vN,vW,vO;varying float vQ;uniform float uMelt,uSpan,uT;uniform vec3 uC2;
+void main(){vUv=uv;vO=normal;vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);vQ=0.;
+  // the side nearest the black hole goes first: pulled into threads, wound around it, swallowed
+  if(uMelt>.001){vec2 d=w.xy-uC2.xy;float r=length(d),q=smoothstep(0.,1.,uMelt*2.-.5-(r-length(modelMatrix[3].xy-uC2.xy))/uSpan*.8);
+    float sag=sin(uv.x*17.+uT*.9)*.5+sin(uv.x*7.3-uT*.6)+sin(uv.y*11.+uT*.7)*.5;q=clamp(q+sag*.07*q*(1.-q)*4.,0.,1.);
+    float k=mix(1.,.05,q*q),an=q*q*q*2.2;d=mat2(cos(an),sin(an),-sin(an),cos(an))*d*k;d+=vec2(sin(uv.y*9.+uT*.8),-1.1-sag)*uSpan*.11*q*(1.-q)*2.;w.xy=uC2.xy+d;vQ=q;}
+  vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
+export const ART_FS = /* glsl */`varying float vQ;varying vec2 vUv;varying vec3 vN,vW,vO;uniform sampler2D uMap;uniform vec3 uB,uC;uniform float uO,uBeat,uHas,uBack;uniform vec2 uPt;
 const float M=1.02;  // the plane is slightly larger than the picture, leaving room for a smooth edge
 void main(){vec2 q=(vUv-.5)*M,w=max(fwidth(q),vec2(1e-5)),e=.5-abs(q);vec2 aa=clamp(e/w+.5,0.,1.);float a=aa.x*aa.y;if(a<=0.)discard;vec3 c;
   if(uBack>.5)c=mix(uB,uC,.4)*.30;
-  else{c=mix(uB*.15,texture2D(uMap,clamp(q+.5,.0005,.9995),-.4).rgb,uHas);float ed=min(e.x/w.x,e.y/w.y);c+=uC*(1.-smoothstep(.5,1.8,ed))*.28;c*=1.+uBeat*.12;}
-  c=clamp(c,0.,1.);c=mix(12.92*c,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));gl_FragColor=vec4(c,a*uO);}`;
+  else{c=mix(uB*.15,texture2D(uMap,clamp(q+.5,.0005,.9995),-.4).rgb,uHas);float ed=min(e.x/w.x,e.y/w.y);c+=uC*(1.-smoothstep(.5,1.8,ed))*.28*(1.-smoothstep(0.,.25,vQ));c*=1.+uBeat*.12;float h=smoothstep(.05,.8,vQ),l=max(c.r,max(c.g,c.b));float g=pow(l,.45);c=mix(c*(1.+2.5*h),mix(vec3(.34,.135,.036),vec3(1.,.84,.58),smoothstep(.06,.62,g+.10*sin(vUv.x*23.+vUv.y*9.)))+c*1.2,h*.9);a*=mix(1.,.62+.38*smoothstep(.05,.5,g),h);}  // heated as it falls
+  c=clamp(c,0.,1.);c=mix(12.92*c,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));gl_FragColor=vec4(c,a*min(1.,uO*mix(1.,1.4,smoothstep(0.,.35,vQ)))*(1.-smoothstep(.9,1.,vQ)));}`;
 // Black hole: light paths are integrated around a Schwarzschild mass, so the
 // ring above and below the shadow is the far side of the disc, bent into view.
 export const HOLE_FS = steps => /* glsl */`precision highp float;varying vec2 vUv;uniform sampler2D uNM;uniform vec2 uRes,uShift,uPt;
@@ -169,11 +175,11 @@ void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW),g=uG*N;float lat
   d=mix(d,vec3(dot(d,vec3(.3,.5,.2))),-.10);d=mix(d,d*.55+vec3(.004,.016,.040),sea*.5);
   vec3 warm=mix(vec3(1.,.50,.24),vec3(1.,.97,.92),smoothstep(0.,.32,nl));vec3 lit=(d*2.05+vec3(.62,.65,.70)*cl)*warm*(.10+1.05*pow(sun,.72))*day;
   float sp=pow(max(0.,dot(reflect(-V,N),uL)),42.)*sea*(1.-cl);lit+=vec3(1.,.90,.74)*sp*.26*day;
-  float c=pow(n,1.25);vec3 dark=d*vec3(.018,.026,.046)+vec3(.0008,.0018,.0048)+vec3(.012,.018,.030)*cl;
+  float c=pow(n,1.25);vec3 dark=d*vec3(.040,.056,.092)+vec3(.0024,.0052,.0135)+vec3(.012,.018,.030)*cl;
   dark+=mix(vec3(1.,.50,.17),vec3(1.,.83,.58),smoothstep(.1,.85,n))*c*1.9*(1.-cl*.8)*(.4+.6*smoothstep(.02,.35,mu))*(1.+uBeat*.12);
   vec3 o=lit+dark*(1.-day);float f=pow(1.-mu,3.2);o=mix(o,vec3(.20,.42,.86)*(.20+.90*pow(sun,.6)),f*day*.62);
   o+=vec3(1.,.42,.16)*exp(-pow((nl-.01)/.07,2.))*pow(1.-mu,2.)*.17;o+=vec3(.05,.12,.34)*pow(1.-mu,6.)*(1.-day)*.35;
-  vec2 k=(gl_FragCoord.xy/uRes-uText.xy)/uText.zw;o*=1.-uNear*.80*(1.-smoothstep(.35,1.15,length(k)));gl_FragColor=vec4(o,1.);}`;
+  vec2 k=(gl_FragCoord.xy/uRes-uText.xy)/uText.zw;o*=1.-uNear*.60*(1.-smoothstep(.35,1.15,length(k)));gl_FragColor=vec4(o,1.);}`;
 // The atmosphere seen edge-on: blue in daylight, copper at the edge of night, a faint airglow in the dark
 export const AIR_FS = /* glsl */`varying vec3 vN,vW;uniform vec3 uL;uniform float uTop;void main(){vec3 V=normalize(cameraPosition-vW),N=normalize(vN);float x=clamp(max(0.,dot(-N,V))/uTop,0.,1.);
   float nl=dot(N,uL),day=smoothstep(-.22,.14,nl),s=pow(max(0.,dot(-V,uL)),14.);vec3 c=mix(vec3(.05,.16,.52),vec3(.46,.70,1.),pow(x,5.))*pow(x,3.6)*(.035+.80*day+.9*s);
