@@ -18,14 +18,14 @@ void main(){vec2 p=vUv;gl_FragColor=vec4(fbm(p*4.,4.),fbm(p*5.+.37,5.),rdg(p*4.+
 export const FAR_VS = /* glsl */`attribute vec4 aS;uniform float uPR,uT,uO;varying vec3 vC;varying float vA,vB;
 void main(){vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.);gl_Position=p.xyww;
   vB=0.;gl_PointSize=max(2.2,mix(1.25+aS.x*1.7,9.+aS.x*24.,vB)*uPR);vA=mix(.30+aS.x*1.7,1.,vB)*uO;
-  vC=mix(vec3(.72,.78,1.),mix(vec3(1.),vec3(1.,.82,.66),step(.7,aS.y)),aS.w);}`;
+  vC=mix(vec3(.72,.78,1.),mix(vec3(1.),vec3(1.,.82,.66),step(.7,aS.y)),aS.w);gl_Position.z=gl_Position.w*.99999;}`;
 export const FAR_FS = /* glsl */`varying vec3 vC;varying float vA,vB;void main(){vec2 p=(gl_PointCoord-.5)*2.;float r=length(p);float a=smoothstep(1.,.45,r);
   if(vB>.5){float e=smoothstep(1.,.1,r);a=smoothstep(.115,.07,r)*1.8+exp(-r*13.)*.22+(exp(-abs(p.x)*95.)*exp(-abs(p.y)*5.)+exp(-abs(p.y)*95.)*exp(-abs(p.x)*5.))*.75*e;}
   gl_FragColor=vec4(vC*a*vA*1.45,1.);}`;
 
 // Stars you fly through. Each quad is stretched between where the star is and
 // where it was a moment ago, so speed itself draws the hyperspace streaks.
-export const WARP_VS = /* glsl */`attribute vec3 aO;attribute vec3 aR;uniform float uZ,uStretch,uL,uO;uniform vec2 uRes;
+export const WARP_VS = /* glsl */`attribute vec3 aO;attribute vec3 aR;uniform float uZ,uStretch,uL,uO,uThin;uniform vec2 uRes;
 uniform vec3 uCam,uTint;varying vec2 vP;varying vec3 vC;varying float vA;varying float vAsp;
 void main(){float d=mod(uZ-aO.z,uL);float s=clamp(uStretch,-uL*.5,uL*.5)*(.4+aR.y);
   float d0=max(d,.6),d1=max(d+abs(s),.7);
@@ -36,7 +36,7 @@ void main(){float d=mod(uZ-aO.z,uL);float s=clamp(uStretch,-uL*.5,uL*.5)*(.4+aR.
   vec2 n=vec2(-dir.y,dir.x);vec2 q=mix(pb-dir*w,pa+dir*w,position.x)+n*w*position.y;
   gl_Position=vec4(q/(uRes*.5),mix(b.z/b.w,a.z/a.w,position.x),1.);vP=vec2(position.x,position.y);vAsp=(len+2.*w)/w;
   float fog=smoothstep(uL,uL*.45,d)*smoothstep(1.,10.,d);fog*=mix(1.,smoothstep(uL*.80,uL*.30,d),clamp(abs(uStretch)/60.,0.,1.));
-  vA=fog*uO*mix(.20,1.,pow(aR.x,1.8))*mix(1.,.85,clamp(len/80.,0.,1.));vC=mix(mix(vec3(.66,.78,1.),vec3(1.),smoothstep(0.,.55,aR.z)),vec3(1.,.74,.50),smoothstep(.72,1.,aR.z));}`;
+  vA=fog*uO*mix(.20,1.,pow(aR.x,1.8))*mix(1.,.85,clamp(len/80.,0.,1.))*mix(1.,smoothstep(.62,.74,fract(aR.y*7.31+aR.z*3.7)),uThin);vC=mix(mix(vec3(.66,.78,1.),vec3(1.),smoothstep(0.,.55,aR.z)),vec3(1.,.74,.50),smoothstep(.72,1.,aR.z));}`;
 export const WARP_FS = /* glsl */`varying vec2 vP;varying vec3 vC;varying float vA;varying float vAsp;
 void main(){float x=vP.x*vAsp;float e=min(x,vAsp-x);float cap=length(vec2(max(0.,1.-e),vP.y));
   float a=(smoothstep(1.,.45,cap)*.85+exp(-cap*cap*3.)*.15)*mix(1.,smoothstep(0.,1.,vP.x),clamp((vAsp-3.)/6.,0.,1.));
@@ -145,7 +145,7 @@ void main(){vec3 c=texture2D(uMap,vUv).rgb;float l=max(c.r,max(c.g,c.b));c*=uLig
 // Real galaxies and stars cut from the Webb Deep Field, so far away they never move
 export const FIELD_VS = /* glsl */`attribute vec3 aP;attribute vec3 aC;attribute vec3 aK;varying vec2 vUv;varying float vA;uniform float uAsp,uO;
 void main(){vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(aP,1.);float s=sin(aK.y),c=cos(aK.y);vec2 q=mat2(c,s,-s,c)*position.xy*aK.x;
-  p.xy+=q*vec2(1./uAsp,1.)*p.w;gl_Position=vec4(p.xy,p.w*.99995,p.w);vUv=(aC.xy+(position.xy+.5)*vec2(1.,2.)*aC.z);vA=aK.z*uO;}`;
+  p.xy+=q*vec2(1./uAsp,1.)*p.w;gl_Position=vec4(p.xy,p.w*.99995,p.w);vUv=(aC.xy+(position.xy+.5)*vec2(1.,2.)*aC.z);vA=aK.z*uO;gl_Position.z=gl_Position.w*.99999;}`;
 export const FIELD_FS = /* glsl */`uniform sampler2D uMap;varying vec2 vUv;varying float vA;void main(){gl_FragColor=vec4(texture2D(uMap,vUv).rgb*vA*1.25,1.);}`;
 // Satellites: brushed metal, gold foil and solar cells, sunlit from the horizon with blue light from the Earth below
 export const SAT_FS = /* glsl */`varying vec3 vN,vW,vO;varying vec2 vUv;uniform vec3 uL,uE;uniform float uK;
