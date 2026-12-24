@@ -1,0 +1,318 @@
+import * as THREE from 'three';
+import * as G from './shaders.js';
+import { SKIES, PASSING } from './skies.js';
+import { place, sunAt } from './earth.js';
+const { gsap, ScrollTrigger } = window;
+const V3 = THREE.Vector3, C = h => new THREE.Color(h);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const WHITE = C('#ffffff');
+const LEG = 1600;                       // distance between songs
+const LONG = { earth: 3.6 };            // some worlds lie farther out: how many times the usual distance and scroll
+const FARTHER = 2.3;                    // and how much longer the scroll there is
+const BASE = ['#080505', '#e0b48c', '#fff1e4'];   // colours outside any song's world
+const LEN = { dive: 125, travel: 150, dwell: 95, end: 190, rest: 40 };  // scroll length, in % of screen height
+
+export class Engine {
+  constructor(canvas, data, sound) {
+    this.canvas = canvas; this.songs = data.songs; this.sound = sound; this.n = data.songs.length;
+    this.mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
+    this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false });
+    this.r.autoClear = false; this.r.outputColorSpace = THREE.LinearSRGBColorSpace;
+    this.S = { z: 0, d: 27, inc: .105, intro: 1, fin: 0, shift: 1 };
+    this.I = { fade: 0, stars: 0, disc: 0 };       // opening reveal, played once by time
+    this.pt = { x: 0, y: 0, tx: 0, ty: 0 }; this.v = 0; this.t = 0; this.active = -1; this.on = {};
+    this.pr = Math.min(devicePixelRatio || 1, this.mobile ? 3 : 2); this.hq = this.pr < 1.5 ? 1.4 : 1; this.floor = Math.min(devicePixelRatio || 1, this.mobile ? 1.25 : 1); this.near = this.songs.map(() => 0);
+    this.scene = new THREE.Scene(); this.front = new THREE.Scene(); this.uPt = { value: new THREE.Vector2() }; this.cam = new THREE.PerspectiveCamera(50, 1, .1, 9000);
+    this.ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quad.frustumCulled = false;
+    this.clock = () => Date.now(); this.zs = [0]; for (const q of [...this.songs, {}]) this.zs.push(this.zs.at(-1) - LEG * (LONG[q.world] || 1)); this.spin = { value: 0 }; this.beat = { value: 0 }; this.tick = { value: 0 };
+    let s = 11; this.rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  }
+  mat(vs, fs, u = {}, o = {}) {
+    const U = { uT: this.tick, uN: { value: this.noise }, uNM: { value: this.noiseMip }, uBeat: this.beat, uO: { value: 1 }, uRot: { value: 0 } };
+    for (const k in u) U[k] = u[k] && u[k].value !== undefined ? u[k] : { value: u[k] };
+    return new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, uniforms: U, ...o });
+  }
+  add(vs, fs, u, o) { return this.mat(vs, fs, u, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, ...o }); }
+  pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.quad, this.ortho); }
+
+  async load(progress) {
+    const total = this.n + 3; let done = 0; const step = () => progress(++done / total);
+    const opt = { depthBuffer: false, type: THREE.UnsignedByteType };
+    const nrt = new THREE.WebGLRenderTarget(1024, 1024, { ...opt, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+    this.pass(new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.BAKE_NOISE }), nrt); this.noise = nrt.texture;
+    const nm = new THREE.WebGLRenderTarget(1024, 1024, { ...opt, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
+    this.pass(new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.BAKE_NOISE }), nm); this.noiseMip = nm.texture;  // smooth version for surfaces seen at a distance
+    step(); await new Promise(r => setTimeout(r));
+    const tl = new THREE.TextureLoader();
+    this.covers = this.songs.map(() => ({ value: null }));
+    await Promise.all(this.songs.map((s, i) => new Promise(ok => { const at = this.songs.findIndex(q => q.cover === s.cover); if (at < i) { this.covers[i] = this.covers[at]; step(); return ok(); } tl.load(s.cover, t => {
+      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; this.covers[i].value = t; this.r.initTexture(t); step(); ok();
+    }, undefined, () => { step(); ok(); }); })));
+    // the opening only waits for the first region; the others arrive while it plays
+    const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
+    const blk = blank; this.earthMaps = { day: { value: blk }, dayR: { value: blk }, night: { value: blk }, nightR: { value: blk }, has: { value: 0 }, lon: { value: 0 } };
+    this.shot = {}; for (const k in SKIES) this.shot[k] = { value: blank, on: 0 };
+    const first = [this.songs[0].world, 'field'], small = this.mobile && !this.still || innerWidth * devicePixelRatio < 1300;
+    const fetchSky = k => k === 'earth' ? this.loadEarth() : new Promise(ok => { const q = SKIES[k], one = k === 'field'; tl.load(`sky/${q.file || k}${small && !one ? '-m' : ''}.webp`, t => {
+      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = this.mobile ? 4 : 8; this.r.initTexture(t); const u = this.shot[k]; u.value = t; u.born = this.t; ok();
+    }, undefined, () => ok()); });
+    const used = new Set([...this.songs.map(q => q.world), ...PASSING.map(q => q[0])].filter(k => SKIES[k]));
+    if (this.still) await Promise.all([...used, 'field'].map(fetchSky)); else await Promise.all(first.filter(k => SKIES[k]).map(fetchSky));
+    this.later = async () => { for (const k of used) if (!first.includes(k)) await fetchSky(k); };
+    this.build(); step(); this.resize();
+    for (const q of [this.scene, this.front]) q.traverse(o => { o.visible = true; });
+    if (!this.still) { await this.r.compileAsync(this.scene, this.cam); await this.r.compileAsync(this.front, this.cam); this.tune(); } step();
+  }
+
+  build() {
+    const { scene } = this;
+    this.pal = [BASE, ...this.songs.map(s => s.colors), BASE].map(p => p.map(C));
+    this.cur = BASE.map(C);
+    const raw = o => { o.frustumCulled = false; scene.add(o); return o; };
+    // distant stars, real galaxies, flying stars
+    this.holeRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, type: THREE.HalfFloatType });
+    this.holeBlit = raw(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat(G.QUAD_VS, G.HOLE_BLIT, { uM: this.holeRT.texture }, { transparent: true, depthWrite: false, depthTest: false }))); this.holeBlit.renderOrder = -19;
+    this.holeMat = this.mat(G.QUAD_VS, G.HOLE_FS(this.mobile ? 92 : 150), { uRes: new THREE.Vector2(), uShift: new THREE.Vector2(), uPt: new THREE.Vector2(), uD: 27, uInc: .1, uRoll: -.30, uStars: 1, uDisc: 1, uFov: .5 });
+    const roll = new V3(0, 0, 1), R = this.rnd, nf = this.mobile ? 5200 : 11000, fp = new Float32Array(nf * 3), fs = new Float32Array(nf * 4);
+    for (let i = 0; i < nf; i++) { let z = R() * 2 - 1; const a = R() * 6.2832; if (i % 5 < 3) z = (R() + R() + R() - 1.5) * .34;  // three in five lie along the galactic band
+      const q = Math.sqrt(1 - z * z), v = new V3(q * Math.cos(a), z, q * Math.sin(a)).applyAxisAngle(roll, .5); fp.set([v.x, v.y, v.z], i * 3); fs.set([Math.pow(R(), 7), R(), R(), R()], i * 4); }
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.BufferAttribute(fp, 3)); fg.setAttribute('aS', new THREE.BufferAttribute(fs, 4));
+    this.far = raw(new THREE.Points(fg, this.add(G.FAR_VS, G.FAR_FS, { uPR: 1 }))); this.far.renderOrder = -18;
+    const nw = this.mobile ? 2000 : 5200, L = 900, ao = new Float32Array(nw * 3), ar = new Float32Array(nw * 3);
+    for (let i = 0; i < nw; i++) { const a = R() * 6.2832, q = 9 + Math.pow(R(), .62) * 420; ao.set([Math.cos(a) * q, Math.sin(a) * q, R() * L], i * 3); ar.set([R(), R(), R()], i * 3); }
+    const wg = new THREE.InstancedBufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0]), 3)); wg.setIndex([0, 1, 2, 0, 2, 3]);
+    wg.setAttribute('aO', new THREE.InstancedBufferAttribute(ao, 3)); wg.setAttribute('aR', new THREE.InstancedBufferAttribute(ar, 3));
+    this.warp = raw(new THREE.Mesh(wg, this.add(G.WARP_VS, G.WARP_FS, { uZ: 0, uStretch: 0, uL: L, uRes: new THREE.Vector2(), uCam: this.cam.position, uTint: this.cur[1] }, { side: THREE.DoubleSide }))); this.warp.renderOrder = 3;  // behind the artwork
+
+    // galaxies from the Webb Deep Field, scattered over the whole sky
+    const ng = this.mobile ? 420 : 640, gp = new Float32Array(ng * 3), gc = new Float32Array(ng * 3), gk = new Float32Array(ng * 3), ST = [0, 4, 5, 13, 2, 15];
+    for (let i = 0; i < ng; i++) { const z = R() * 2 - 1, a = R() * 6.2832, q = Math.sqrt(1 - z * z), star = i % 14 === 0; gp.set([q * Math.cos(a), z, q * Math.sin(a)], i * 3);
+      if (star) { const c = ST[Math.floor(R() * ST.length)], big = R(); gc.set([.5 + (c % 4) * .125, 1 - (Math.floor(c / 4) + 1) * .25, .125], i * 3); gk.set([.06 + big * big * .11, 0, .75], i * 3); }
+      else { const c = Math.floor(R() * 48), big = Math.pow(R(), 4); gc.set([(c % 8) * .0625, 1 - (Math.floor(c / 8) + 1) * .125, .0625], i * 3); gk.set([.020 + big * .085, R() * 6.28, .45 + R() * .5], i * 3); } }
+    const fgx = new THREE.InstancedBufferGeometry(); const pl = new THREE.PlaneGeometry(1, 1); fgx.setAttribute('position', pl.attributes.position); fgx.setIndex(pl.index);
+    fgx.setAttribute('aP', new THREE.InstancedBufferAttribute(gp, 3)); fgx.setAttribute('aC', new THREE.InstancedBufferAttribute(gc, 3)); fgx.setAttribute('aK', new THREE.InstancedBufferAttribute(gk, 3));
+    this.field = raw(new THREE.Mesh(fgx, this.add(G.FIELD_VS, G.FIELD_FS, { uMap: this.shot.field, uAsp: 1 }))); this.field.renderOrder = -17;
+    // things along the way; each entry knows its place and how to fade
+    this.items = []; this.worlds = []; this.uH = { value: 900 }; this.uRes = this.warp.material.uniforms.uRes; this.uText = { value: new THREE.Vector4(.5, .5, 1, 1) };
+    const put = (o, x, y, z, far = 3400, op = 1) => { o.position.set(x, y, z); scene.add(o); const it = { o, z, far, op, m: [] }; o.traverse(q => q.material && it.m.push(q.material)); it.solid = it.m.some(q => !q.transparent); this.items.push(it); return it; };
+    for (let i = 0; i < this.n; i++) {  // nothing is passed after the last song: only stars, then the black hole
+      const [k, sd, x, y, size, along, turn] = PASSING[i % PASSING.length], m = this.photo(k, null), side = i % 2 ? 1 : -1; m.scale.setScalar(size); m.rotation.set(k === 'cliffs' ? -.55 : 0, sd * side * -.35, turn);
+      const it = put(m, x * sd * side, y, this.zs[i] - LEG * along, 1500, .8); it.sky = this.shot[k]; it.back = 320; it.pass = i;
+    }
+    this.songs.forEach((s, i) => this.world(s, i, put));
+    this.uniq = this.songs.map((s, i) => i).filter(i => this.songs.findIndex(q => q.cover === this.songs[i].cover) === i);  // the closing orbit shows each cover once
+  }
+  // the whole planet at low detail, and the half around the visitor at full detail
+  async loadEarth() {
+    const E = this.earthMaps, lon = place()[1], first = Math.round((lon + 180) / 45) - 2, img = n => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = `sky/earth/${n}.webp`; });
+    const tex = (src, gray) => { const t = new THREE.Texture(src); if (gray) t.format = THREE.RedFormat; else t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = this.mobile ? 8 : 16; t.needsUpdate = true; this.r.initTexture(t); return t; };
+    try {
+      E.lon.value = (first * 45 + 90 - 180) * Math.PI / 180;
+      const [d, n] = await Promise.all(['day', 'night'].map(img)); E.day.value = tex(d); E.night.value = tex(n, true);
+      for (const [k, to] of [['day', 'dayR'], ['night', 'nightR']]) { const s = await Promise.all([0, 1, 2, 3].map(i => img(k + ((first + i) % 8 + 8) % 8))), c = document.createElement('canvas'); c.width = 3840; c.height = s[0].naturalHeight; const x = c.getContext('2d'); s.forEach((q, i) => x.drawImage(q, i * 960, 0)); const t = tex(c, k === 'night'); t.wrapS = THREE.ClampToEdgeWrapping; E[to].value = t; }
+      E.has.value = 1;
+    } catch (e) { console.warn('Earth images', e); }
+  }
+  // place, turn and light the globe: far away it is the whole planet, up close it is your region from orbit
+  orbit(d, cam) {
+    const E = this.earth, R = Math.PI / 180, far = ss(260, 1700, d), past = Math.max(0, -d), T = this.tall;
+    const y = (T ? -640 : -960) * (1 - far) - 40 * far - 1700 * Math.pow(past / 700, 1.6), zz = (T ? -1450 : -1340) - 250 * far; E.g.position.set(0, y, E.z + zz);
+    const up = cam.position.clone().sub(E.g.position).normalize(), off = (T ? 15 : 19) * (1 - far), la = (E.at[0] - off) * R, lo = E.at[1] * R - far * 1.1;
+    const U = new V3(Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)), Ea = new V3(-Math.sin(lo), Math.cos(lo), 0), No = U.clone().cross(Ea), ex = new V3(1, 0, 0).addScaledVector(up, -up.x).normalize(), ny = up.clone().cross(ex);
+    // world axes written in the Earth's own axes
+    const col = k => U.clone().multiplyScalar(up[k]).addScaledVector(Ea, ex[k]).addScaledVector(No, ny[k]), X = col('x'), Y = col('y'), Z = col('z'); E.G.set(X.x, Y.x, Z.x, X.y, Y.y, Z.y, X.z, Y.z, Z.z);
+    const [sa, so] = sunAt(this.clock()), s = new V3(Math.cos(sa) * Math.cos(so), Math.cos(sa) * Math.sin(so), Math.sin(sa)); E.L.set(X.dot(s), Y.dot(s), Z.dot(s)).normalize(); E.sun.position.copy(cam.position).addScaledVector(E.L, 6500);
+  }
+
+  // a real photograph, given depth
+  photo(k, near) {
+    const q = SKIES[k], w = q.size[0], h = q.size[1], n = this.mobile ? 150 : 240;
+    const g = new THREE.PlaneGeometry(w, h, n, Math.round(n * h / w)), core = q.core || 0, mid = { dancer: [.487, .481], phantom: [.476, .467], spiral: [.51, .49] }[k] || [.5, .5];
+    const m = new THREE.Mesh(g, this.add(G.PHOTO_VS, G.PHOTO_FS, { uMap: this.shot[k], uDepth: q.depth, uCore: core, uMid: new THREE.Vector2(...mid), uLight: q.light, uLod: (this.mobile ? 6.2 : 6.8) + (q.soft || 0), uPt: this.uPt, uRes: this.uRes, uText: this.uText, uNear: near || { value: 0 } }, { side: THREE.DoubleSide }));
+    m.frustumCulled = false; return m;
+  }
+
+  // satellites in low Earth orbit: a few close by, and a train of them following one another above the horizon
+  leo(z, put) {
+    const g = new THREE.Group(), L = new V3(.45, .72, -.52).normalize(), E = new V3(0, -.9, -.45).normalize(), two = { side: THREE.DoubleSide };
+    const body = this.mat(G.MESH_VS, G.SAT_FS, { uL: L, uE: E, uK: 0 }, two), cell = this.mat(G.MESH_VS, G.SAT_FS, { uL: L, uE: E, uK: 1 }, two), dish = this.mat(G.MESH_VS, G.SAT_FS, { uL: L, uE: E, uK: 2 }, two);
+    const box = (a, b, c) => new THREE.BoxGeometry(a, b, c), wing = box(5.6, .035, 2.7), bus = box(2.5, .28, 3.6), tile = box(.98, .05, 1.5), arm = new THREE.CylinderGeometry(.045, .045, 1, 8), can = new THREE.CylinderGeometry(.2, .26, .42, 20), whip = new THREE.CylinderGeometry(.018, .018, 1.1, 6);
+    const craft = full => {
+      const c = new THREE.Group(), A = (geo, m, x, y, w, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, w); o.rotation.z = rz; c.add(o); };
+      A(bus, body, 0, 0, 0); for (const f of [-1, 1]) { A(wing, cell, f * 4.75, .1, 0); A(arm, body, f * 1.6, .1, 0, Math.PI / 2); }
+      if (full) { for (const a of [-.55, .55]) for (const b of [-.85, .85]) A(tile, dish, a, .165, b); A(can, body, .8, .3, 1.45); A(can, body, -.8, .3, 1.45); A(whip, body, 1.05, .6, -1.6); }
+      return c;
+    };
+    this.sats = [];
+    //        depth  height on screen (wide, tall)  scale  start  speed  slope
+    const one = (d, hw, ht, q, at, sp, sl, full, turn) => { const o = craft(full); o.scale.setScalar(q); o.rotation.set(...turn); g.add(o); this.sats.push({ o, d, hw, ht, at, sp, sl }); };
+    one(62, .285, .088, .92, .24, .0060, .035, true, [.72, .42, .10]); one(118, .200, .118, .92, .60, .0046, .035, true, [.66, .36, .08]); one(190, .150, .138, .95, .86, .0038, .035, true, [.62, .34, .08]);
+    for (let k = 0; k < 11; k++) one(330, .098, .050, .62, .10 + k * .034, .0034, .030, false, [.60, .30, .06]);
+    const it = put(g, 0, 0, z, 760); it.back = 420;
+  }
+
+  world(s, i, put) {
+    const [A, B, D] = this.pal[i + 1], side = i % 2 ? 1 : -1, z = this.zs[i + 1], R = this.rnd; this.uH ||= { value: 900 };
+    const W = { side, z, heroes: [] }, hero = (o, wide, tall, far, op) => { const it = put(o, wide[0] * side, wide[1], z + wide[2], far || 1960, op); W.heroes.push({ o, wide, tall, z }); return it; };
+    const nearU = W.near = { value: 0 }, sky = SKIES[s.world] ? s.world : 'tarantula', q = SKIES[sky]; W.sky = q;
+    if (sky === 'earth') {
+      const g = new THREE.Group(), sp = new THREE.SphereGeometry(1, 256, 192), top = 1.024, L = new V3(0, 1, 0), G3 = new THREE.Matrix3(), at = place(), E = this.earthMaps;
+      const globe = new THREE.Mesh(sp, this.mat(G.MESH_VS, G.EARTH_FS, { uL: L, uG: G3, uDay: E.day, uDayR: E.dayR, uNig: E.night, uNigR: E.nightR, uHas: E.has, uLon: E.lon, uNear: nearU, uRes: this.uRes, uText: this.uText })); g.add(globe);
+      const air = new THREE.Mesh(sp, this.add(G.MESH_VS, G.AIR_FS, { uL: L, uTop: Math.sqrt(1 - 1 / (top * top)) }, { side: THREE.BackSide })); air.scale.setScalar(top); g.add(air); g.scale.setScalar(1000);
+      const it = put(g, 0, -980, z, 2900); it.back = 760; it.solid = false; it.keep = true;
+      const sun = new THREE.Mesh(this.pl1 ||= new THREE.PlaneGeometry(1, 1), this.add(G.BILL_VS, G.SUN_FS, {})); sun.scale.setScalar(2600); sun.frustumCulled = false; put(sun, 0, 0, z, 2900).back = 760;
+      this.earth = { g, sun, L, G: G3, at, z };
+      this.leo(z, put);
+    } else {
+      const m = this.photo(sky, nearU), it = hero(m, q.wide, q.tall, 2150); it.sky = this.shot[sky]; it.back = 380; if (q.tilt) m.rotation.set(q.tilt[0], q.tilt[1] * side, 0);
+    }
+    // artwork
+    const g = new THREE.Group(), plate = this.plate ||= new THREE.PlaneGeometry(1.02, 1.02), skin = back => new THREE.Mesh(plate, this.mat(G.ART_VS, G.ART_FS, { uBack: back, uMap: this.covers[i], uHas: this.covers[i].value ? 1 : 0, uB: B, uC: D, uPt: this.uPt }, { transparent: true, depthTest: false, depthWrite: false }));
+    const slab = new THREE.Group(), art = skin(0), edge = skin(1); edge.position.z = -.02; edge.renderOrder = 0; art.renderOrder = 1; art.userData.song = i; edge.material.uniforms.uO = art.material.uniforms.uO; slab.add(edge, art); this.front.add(slab);
+    g.position.z = z; this.scene.add(g);
+    Object.assign(W, { g, slab, art }); this.worlds.push(W);
+  }
+
+  // ── The journey: one GSAP timeline, scrubbed by ScrollTrigger ────────────
+  route(track) {
+    const S = this.S, n = this.n, tl = this.tl = gsap.timeline({ paused: true, defaults: { ease: 'none' } });
+    tl.to(S, { d: 1.35, duration: LEN.dive - 5, ease: 'power2.in' }, 5).to(S, { shift: 0, duration: 70, ease: 'power1.inOut' }, 15).to(S, { inc: .02, duration: LEN.dive - 5 }, 5);
+    // each leg starts and ends at the drift speed, with no jolt where a song begins
+    const S7 = x => x * x * x * x * (35 - 84 * x + 70 * x * x - 20 * x * x * x), glide = x => .0042 * x + .9958 * S7(x);
+    let t = LEN.dive; this.stops = []; this.legs = []; tl.to(S, { intro: 0, duration: 12 }, t);
+    for (let i = 0; i < n; i++) {
+      const z = this.zs[i + 1], long = LEN.travel * (LONG[this.songs[i].world] ? FARTHER : 1); tl.to(S, { z: z + 13.2, duration: long, ease: glide }, t); this.legs.push([t, t + long]); t += long;
+      this.stops.push(t + LEN.dwell * .4); tl.to(S, { z: z + 9, duration: LEN.dwell }, t); t += LEN.dwell;
+    }
+    tl.set(S, { d: 120, inc: .16, shift: 1 }, t).to(S, { z: this.zs[n + 1], duration: LEN.end, ease: glide }, t)
+      .to(S, { d: 21, duration: LEN.end * .72, ease: 'power3.out' }, t + LEN.end * .28).to(S, { fin: 1, duration: LEN.end * .38 }, t + LEN.end * .28);
+    t += LEN.end; this.stops.push(t + 10); tl.to(S, { d: 18.5, duration: LEN.rest }, t); t += LEN.rest;
+    this.total = t; track.style.height = `calc(${t} * var(--vh, 1vh) + 100 * var(--vh, 1vh))`;
+    ScrollTrigger.config({ ignoreMobileResize: true });
+    this.st = ScrollTrigger.create({ trigger: track, start: 'top top', end: 'bottom bottom', onUpdate: s => { this.goal = s.progress; this.idle = 0; } }); this.goal = 0; this.prog = 0; this.pv = 0; this.idle = 9;
+  }
+  scrollOf(i) { return i < 0 ? 0 : this.stops[i] / this.total * (this.st.end - this.st.start); }
+  travel(i, instant) {
+    const y = this.scrollOf(i), from = scrollY; this.trip?.kill();
+    if (instant || this.calm) { scrollTo(0, y); this.goal = this.prog = i < 0 ? 0 : this.stops[i] / this.total; this.pv = 0; this.lz = undefined; return; }
+    const o = { y: from }; this.trip = gsap.to(o, { y, duration: clamp(1.6 + Math.abs(y - from) / innerHeight * .28, 1.8, 5.2), ease: 'sine.inOut', onUpdate: () => scrollTo(0, o.y), onComplete: () => { this.trip = null; } });
+  }
+  // instant warp: a blink, and you drop out of light speed at the destination
+  warpTo(i) {
+    this.trip?.kill(); this.trip = null; if (this.calm || this.warping) return this.travel(i, true);
+    this.warping = true; const I = this.I; gsap.killTweensOf(I); Object.assign(I, { stars: 1, disc: 1 });
+    gsap.to(I, { fade: 0, duration: .14, ease: 'power2.in', onComplete: () => {
+      this.travel(i, true); this.tl.progress(this.prog); this.v = i < 0 ? 0 : 5200; this.idle = 9; ScrollTrigger.update(); this.warping = false; gsap.to(I, { fade: 1, duration: .32, ease: 'power2.out' }); } });
+  }
+  open(skip) {
+    const I = this.I; if (skip || this.calm) { Object.assign(I, { fade: 1, stars: 1, disc: 1 }); return; }
+    gsap.timeline().to(I, { fade: 1, duration: 1.2 }, .2).to(I, { stars: 1, duration: 4, ease: 'power1.inOut' }, .3).to(I, { disc: 1, duration: 4.6, ease: 'power2.inOut' }, 1.3);
+  }
+
+  resize() {
+    const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight; if (!w || !h) return; this.w = w; this.h = h; const pr = this.pr, W = Math.round(w * pr), H = Math.round(h * pr);
+    this.r.setPixelRatio(1); this.r.setSize(W, H, false); this.cam.aspect = w / h; this.tall = w / h < 1; this.fov0 = this.tall ? 62 : w / h < 1.25 ? 56 : 50;
+    this.rt?.dispose(); this.rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: W * H > 5.5e6 || this.mobile ? 2 : 4 });
+    const hs = this.hq; this.holeRT.setSize(Math.round(W * hs), Math.round(H * hs)); this.holeMat.uniforms.uRes.value.set(W * hs, H * hs);
+    this.down?.forEach(t => t.dispose()); this.up?.forEach(t => t.dispose()); this.down = []; this.up = []; const N = this.mobile ? 5 : 6, o = { type: THREE.HalfFloatType, depthBuffer: false };
+    for (let i = 1; i <= N; i++) { const a = Math.max(2, W >> i), b = Math.max(2, H >> i); this.down.push(new THREE.WebGLRenderTarget(a, b, o)); if (i < N) this.up.push(new THREE.WebGLRenderTarget(a, b, o)); }
+    this.dm ||= new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.DOWN_FS, uniforms: { uM: { value: null }, uPx: { value: new THREE.Vector2() }, uTh: { value: 0 } }, depthTest: false });
+    this.um ||= new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.UP_FS, uniforms: { uM: { value: null }, uPx: { value: new THREE.Vector2() }, uK: { value: 1 } }, depthTest: false, blending: THREE.AdditiveBlending, transparent: true });
+    this.fm ||= new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.FINAL_FS(this.mobile ? 8 : 14), depthTest: false, uniforms: { uM: { value: null }, uG: { value: null }, uVan: { value: new THREE.Vector2(.5, .5) }, uAsp: { value: 1 }, uWarp: { value: 0 }, uT: this.tick, uFade: { value: 1 }, uBloom: { value: .5 }, uSharp: { value: .45 }, uTint: { value: C('#ffffff') } } });
+    this.fm.uniforms.uAsp.value = w / h; this.uH.value = H; this.field.material.uniforms.uAsp.value = w / h; this.uText.value.set(...(this.tall ? [.5, .16, .95, .40] : [.5, .5, .34, .42])); this.far.material.uniforms.uPR.value = Math.max(1, pr) * (h > 700 ? 1 : .85); this.warp.material.uniforms.uRes.value.set(W, H);
+    // artwork: beside the text on wide screens, above it on tall ones
+    const hh = Math.tan(this.fov0 * Math.PI / 360) * 11, hw = hh * w / h;
+    this.lay = this.tall ? h < 720 ? { s: Math.min(hw * 1.36, hh * .76), x: 0, y: hh * .38 } : { s: Math.min(hw * 1.52, hh * .86), x: 0, y: hh * .36 } : { s: Math.min(hh * 1.24, hw * .80), x: hw * .43, y: hh * .02 };
+    for (const W2 of this.worlds) for (const k of W2.heroes) { const p = this.tall ? k.tall : k.wide; k.o.position.set(p[0] * W2.side, p[1], k.z + p[2]); if (p[3]) { k.o.scale.setScalar(p[3]); k.o.rotation.z = p[4]; } }
+  }
+
+  frame(dt) {
+    const { S, I, cam } = this, U = m => m.uniforms; dt = Math.min(dt, .05); this.t += dt; if (this.tl && !this.still) this.drive(dt); const t = this.t; this.tick.value = t;
+    const p = this.pt, ez = 1 - Math.exp(-dt * 4); p.x += (p.tx - p.x) * ez; p.y += (p.ty - p.y) * ez; this.uPt.value.set(p.x, p.y);
+    const raw = this.lz === undefined ? 0 : (this.lz - S.z) / Math.max(dt, .001); this.lz = S.z; if (!this.still) this.v += (raw - this.v) * (1 - Math.exp(-dt * 9)); const v = this.v;
+    let speed = 1 - Math.exp(-Math.abs(v) / 2300); if (this.calm) speed *= .12; this.speed = speed;
+    this.sound?.update(this.near, speed); this.beat.value = this.sound?.level || 0; const bt = this.beat.value;
+    // colours drift from one world to the next
+    let fi = 0; while (fi < this.n && S.z < this.zs[fi + 1]) fi++; const f = fi + clamp((this.zs[fi] - S.z) / (this.zs[fi] - this.zs[fi + 1])), k = ss(.25, .85, f - fi);
+    this.cur.forEach((c, j) => c.copy(this.pal[fi][j]).lerp(this.pal[fi + 1][j], k));
+    const hole = Math.max(S.intro, S.fin), space = 1 - hole; this.quiet = Math.max(...this.near);
+    U(this.far.material).uO.value = space; this.far.visible = this.field.visible = space > .002; U(this.field.material).uO.value = space * (1 - speed * .6);
+    // camera
+    const sway = this.calm ? 0 : 1; cam.position.set(p.x * .55 + Math.sin(t * .21) * .12 * sway, p.y * .4 + Math.cos(t * .17) * .1 * sway, S.z);
+    cam.rotation.set(p.y * .018 + (Math.sin(t * 31) * speed * .0016) * sway, -p.x * .024 + Math.sin(t * 27) * speed * .0016 * sway, (Math.sin(f * Math.PI * 2) * .10 + clamp(v / 9000, -.12, .12)) * sway * space);
+    cam.fov = this.fov0 + speed * speed * 24; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    // flying stars
+    const w = U(this.warp.material); w.uZ.value = S.z; w.uStretch.value = clamp(v * .034, -420, 420) * (this.calm ? .1 : 1); w.uO.value = clamp(1 - S.intro) * (1 - S.fin) * (1 - Math.max(...this.near) * (1 - speed)); this.warp.visible = w.uO.value > .002;
+    // roadside objects
+    for (const it of this.items) { const d = S.z - it.z, on = d > -(it.back || 90) && d < it.far && space > .002; it.o.visible = on; if (!on) continue; let o = ss(it.far, it.far * .62, d) * it.op * space; if (it.sky) o *= ss(0, 1.4, t - (it.sky.born ?? t)); if (it.pass !== undefined) o *= 1 - this.quiet; for (const m of it.m) if (m.transparent) m.uniforms.uO.value = o; if (it.keep) it.o.scale.setScalar(1000 * Math.max(.001, ss(it.far, it.far * .8, d) * space)); if (it.solid) it.o.scale.setScalar(Math.max(.001, ss(it.far, it.far * .55, d))); }
+    // satellites hold their orbits, all drifting the same way along the curve of the Earth
+    if (this.sats) { const wide = this.w / this.h, hf = Math.tan(this.fov0 * Math.PI / 360) * wide * 1.22, tt = this.calm ? 0 : t; for (const q of this.sats) { const x = ((q.at + tt * q.sp) % 1 * 2 - 1) * hf; if (q.d === 330) q.o.scale.setScalar(this.tall ? .30 : .62); q.o.position.set(x * q.d, (-(this.tall ? q.ht : q.hw) + x * q.sl - x * x * .10) * q.d, -q.d + 11); } }
+    if (this.earth?.g.visible) this.orbit(S.z - this.earth.z, cam);
+    // artwork
+    const L = this.lay; let act = -1; { const i = this.near.indexOf(Math.max(...this.near)); this.uText.value.x = this.tall ? .5 : .5 - this.worlds[i].side * .21; }
+    this.worlds.forEach((W, i) => {
+      W.slab.visible = false; const s = S.z - W.z, show = ss(150, 26, s) * ss(1.2, 5.5, s), fin = S.fin; let o = show;
+      this.near[i] = ss(120, 14, s) * ss(-4, 7, s); const on = o > .002 || fin > .01; W.g.visible = on; W.near.value = this.near[i]; if (this.near[i] > .5) act = i;
+      if (!on) return; const far = ss(13, 60, s), out = ss(9, 2, s), q = this.calm ? 0 : 1;
+      if (fin > .01) { // the closing orbit
+        const k = this.uniq.indexOf(i); if (k < 0) { W.g.visible = false; return; } const a = k / this.uniq.length * 6.2832 + .9 + t * .075 * q + p.x * .3, rx = this.tall ? 5.0 : Math.min(15, 6.6 * this.w / this.h), z = Math.sin(a); o = ss(.35, 1, fin); const D = 24, y0 = this.tall ? 3.6 : 3.4;
+        W.g.position.set(Math.cos(a) * rx, y0 - z * (this.tall ? 3.9 : 2.7) + Math.cos(a) * 1.5, S.z - D + z * 5); W.g.scale.setScalar((this.tall ? 3.1 : 4.1) * (.8 + .2 * ss(-1, 1, z)) * (.6 + .4 * o)); W.g.rotation.set(0, -Math.cos(a) * .35 + p.x * .15, 0);
+      } else {
+        W.g.scale.setScalar(L.s * (1 + bt * .025)); W.g.position.set(W.side * L.x * (1 + out * .7), L.y + Math.sin(t * .6 + i) * .07 * q + out * (this.tall ? 5 : .6), W.z);
+        W.g.rotation.set(-p.y * .16 + Math.sin(t * .43) * .025 * q, -W.side * (this.tall ? .05 : .20) + p.x * .22 + Math.sin(t * .37) * .05 * q - W.side * far * 1.5, W.side * far * .35);
+      }
+      // covers are solid almost at once, so nothing behind them ever shows through
+      W.art.material.uniforms.uO.value = fin > .01 ? o : ss(150, 132, s) * ss(1.2, 2.4, s); W.slab.visible = true; W.slab.position.copy(W.g.position); W.slab.quaternion.copy(W.g.quaternion); W.slab.scale.copy(W.g.scale); 
+    });
+    if (act !== this.active) { this.active = act; this.on.active?.(act); }
+    // render
+    const R = this.r;
+    this.holeBlit.visible = hole > .002;
+    if (hole > .002) { const h = U(this.holeMat); h.uD.value = S.d; h.uInc.value = S.inc; const open = !(S.fin > 0); h.uFov.value = Math.tan(this.fov0 * Math.PI / 360) * (open ? (this.tall ? .62 : .42 * Math.max(1, 1.5 / (this.w / this.h))) : 1); h.uPt.value.set(p.x, p.y); const asp = this.w / this.h; h.uShift.value.set(open ? (this.tall ? asp * .42 : asp * .70) * S.shift : 0, (open ? (this.tall ? .34 : .17) : (this.tall ? .25 : .23)) * S.shift); h.uStars.value = I.stars; h.uDisc.value = I.disc * (S.fin > 0 ? .85 : 1); h.uD.value *= S.fin > 0 ? (this.tall ? 1.35 : 1) : (this.tall ? .92 : .92); U(this.holeBlit.material).uO.value = hole; this.pass(this.holeMat, this.holeRT); }
+    R.setRenderTarget(this.rt); R.clear(); R.render(this.scene, cam);
+    let src = this.rt; this.down.forEach((d, i) => { const m = U(this.dm); m.uM.value = src.texture; m.uPx.value.set(1 / src.width, 1 / src.height); m.uTh.value = i ? 0 : .85; this.pass(this.dm, d); src = d; });
+    for (let i = this.up.length - 1; i >= 0; i--) { const a = this.up[i], m = U(this.dm); m.uM.value = this.down[i].texture; m.uPx.value.set(0, 0); m.uTh.value = 0; this.pass(this.dm, a); const u = U(this.um); u.uM.value = src.texture; u.uPx.value.set(.5 / src.width, .5 / src.height); u.uK.value = .92; this.pass(this.um, a); src = a; }
+    const F = U(this.fm); F.uM.value = this.rt.texture; F.uG.value = src.texture; F.uWarp.value = ss(.10, 1, speed) * space; F.uFade.value = I.fade; F.uTint.value.copy(this.cur[1]).lerp(WHITE, .45); F.uSharp.value = .45 * space - .12 * hole; F.uBloom.value = hole > .5 ? .095 + bt * .06 : .07 + bt * .02; this.pass(this.fm, null);
+    // the artwork goes on last, straight to the screen: no blur, bloom, grain or stars over it
+    const sl = this.worlds.filter(W => W.slab.visible).sort((a, b) => a.slab.position.z - b.slab.position.z); sl.forEach((W, i) => { W.slab.children[0].renderOrder = i * 2; W.slab.children[1].renderOrder = i * 2 + 1; }); if (sl.length && I.fade > .5) R.render(this.front, cam);
+    this.on.frame?.(this);
+  }
+  // follow the scroll like something with mass: critically damped, no jerks
+  drive(dt) {
+    const w = this.calm ? 30 : 5.2, x = this.prog - this.goal, e = Math.exp(-w * dt), k = (this.pv + w * x) * dt;
+    this.prog = this.goal + (x + k) * e; this.pv = (this.pv - w * k) * e; this.tl.progress(clamp(this.prog)); this.idle += dt;
+    // gravity: stop close to a song and it draws you in
+    if (!this.calm && !this.trip && !this.held && this.idle > .5 && this.idle < 9) { this.idle = 9; const T = this.goal * this.total; this.legs.forEach(([a, b], i) => { if (T > b - 51 && T < b + 4) this.travel(i); }); }
+  }
+  // time a few real frames behind the loader and pick the sharpest size that stays smooth
+  tune() {
+    const S = this.S, gl = this.r.getContext(), px = new Uint8Array(4), z = S.z, it = S.intro; S.intro = 0; S.z = -LEG + 11; this.still = true;
+    const go = () => { this.frame(.016); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+    // visit every world once, so nothing has to load mid-flight
+    for (let i = 0; i < this.n; i++) for (const back of [320, 11]) { S.z = this.zs[i + 1] + back; go(); }
+    S.z = -LEG + 11; go(); const t0 = performance.now(); let n = 0; while (n < 5 && performance.now() - t0 < 700) { go(); n++; } const ms = (performance.now() - t0) / n;
+    if (ms > 12) { this.pr = Math.max(this.floor, this.pr * Math.sqrt(12 / ms)); this.resize(); }
+    S.z = z; S.intro = it;
+    if (it) { Object.assign(this.I, { stars: 1, disc: 1 }); go(); const t1 = performance.now(); go(); go(); const m2 = (performance.now() - t1) / 2; Object.assign(this.I, { stars: 0, disc: 0 }); if (m2 > 13) { this.hq = Math.max(.6, this.hq * Math.sqrt(13 / m2)); this.resize(); } }
+    this.still = false; this.lz = undefined; this.v = 0;
+  }
+  run() {
+    let last = performance.now(), acc = 0, n = 0;
+    const loop = now => { this.raf = requestAnimationFrame(loop); if (document.hidden) { last = now; return; } const d = now - last; last = now; this.frame(d / 1000);
+      // keep it smooth: lower the resolution if frames run long
+      if (d < 200) { acc += d; if (++n === 50) { if (acc / n > 23) { if (Math.max(this.S.intro, this.S.fin) > .5 && this.hq > .5) { this.hq = Math.max(.5, this.hq * .82); this.resize(); } else if (this.pr > this.floor) { this.pr = Math.max(this.floor, this.pr * clamp(Math.sqrt(16 * n / acc), .72, .93)); this.resize(); } } acc = n = 0; } } };
+    this.raf = requestAnimationFrame(loop);
+    let W = innerWidth, H = innerHeight;
+    addEventListener('resize', () => { if (innerWidth === W && Math.abs(innerHeight - H) < 140 && this.mobile) return; W = innerWidth; H = innerHeight; this.resize(); this.frame(0); ScrollTrigger.refresh(); });
+    addEventListener('pointermove', e => { this.pt.tx = e.clientX / innerWidth * 2 - 1; this.pt.ty = 1 - e.clientY / innerHeight * 2; if (e.pointerType === 'mouse') { const h = e.target.closest?.('a,button,canvas,dialog') ? -1 : this.pick(e); if (h !== this.hov) { this.hov = h; document.documentElement.style.cursor = h >= 0 ? 'pointer' : ''; } } }, { passive: true });
+    for (const e of ['wheel', 'touchstart', 'keydown']) addEventListener(e, () => { this.trip?.kill(); this.trip = null; this.idle = 0; if (e === 'touchstart') this.held = true; }, { passive: true });
+    for (const e of ['touchend', 'touchcancel']) addEventListener(e, () => { this.held = false; this.idle = 0; }, { passive: true });
+  }
+  pick(e) {
+    const rc = this.rc ||= new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), this.cam);
+    const h = rc.intersectObjects(this.worlds.filter(W => W.g.visible && W.art.material.uniforms.uO.value > .4).map(W => W.art)); return h.length ? h[0].object.userData.song : -1;
+  }
+}

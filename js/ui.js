@@ -1,0 +1,96 @@
+import { SKIES, PASSING } from './skies.js';
+const { React, ReactDOM, htm, gsap } = window;
+const html = htm.bind(React.createElement), { useState, useEffect, useRef } = React;
+const D = window.GRAVITA;
+// The GRAVITA wordmark, traced from the supplied logo: [outline, x offset]
+const LAMBDA = 'M0 38.5L29.8 0L59.6 38.5H51.8L29.8 9.3L7.8 38.5Z';
+const GLYPHS = [
+  ['M52.6 3.6C46 1.1 38 0 29.5 0C11 0 0 7.5 0 19.3C0 31.1 11 38.6 29.5 38.6C38.5 38.6 46.8 36.9 52.6 33V16.4H31.5V21.2H46.1V30.7C42 33 36.4 34.1 30 34.1C15 34.1 6.8 28.6 6.8 19.3C6.8 10 15 4.5 30 4.5C38 4.5 46 5.8 52.6 8.4Z', 0],
+  ['M0 0H39.5C47 0 51.7 4.8 51.7 12C51.7 18.9 47 23.7 39.5 23.7H35L49.8 38.5H42.8L23.5 19.2H38.8C43 19.2 45.2 16.5 45.2 12C45.2 7.4 43 4.7 38.8 4.7H0Z', 133],
+  [LAMBDA, 261.5], ['M0 0H7.8L29.8 29.2L51.8 0H59.6L29.8 38.5Z', 389.5], ['M0 0H7V38.5H0Z', 529], ['M0 0H52V4.7H29.7V38.5H22.7V4.7H0Z', 615], [LAMBDA, 736.5]];
+const Wordmark = ({ tm }) => html`<svg class="wm" viewBox="0 0 796 38.6" role="img" aria-label="GRAVITA">
+  ${GLYPHS.map(([d, x], i) => html`<g key=${i} transform=${`translate(${x} 0)`}><path d=${d} /></g>`)}
+  ${tm && html`<text x="803" y="9">™</text>`}</svg>`;
+
+// Titles follow the covers: wide capitals, with the crossless A of the wordmark
+const Title = ({ text }) => html`<h2 aria-label=${text}><span aria-hidden="true">${[...text.toUpperCase()].map((c, i) => c === 'A' ? html`<svg key=${i} viewBox="0 0 66 70"><path d="M2.6 70L33 4L63.4 70"/></svg>` : c)}</span></h2>`;
+const Icon = () => html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5l9 5.5-9 5.5z" /></svg>`;
+
+const Listen = ({ url, title }) => html`<p class="links"><a class="main" href=${url} target="_blank" rel="noopener" aria-label=${`Listen to ${title} on Spotify`}><${Icon} /><span>Listen on Spotify</span></a></p>`;
+
+// the visitor's own clock, beside the live Earth
+const Now = () => { const [, t] = useState(0); useEffect(() => { const i = setInterval(() => t(x => x + 1), 10000); return () => clearInterval(i); }, []); return `${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} your time`; };
+
+function Player({ i, song, sound }) {
+  const cv = useRef(), [, tick] = useState(0), t = sound.songs[i], on = sound.playing(i) && !!t.buf;
+  useEffect(() => { const f = () => tick(x => x + 1); sound.listeners.add(f); return () => sound.listeners.delete(f); }, []);
+  useEffect(() => {
+    let raf; const draw = () => {
+      raf = requestAnimationFrame(draw); const c = cv.current; if (!c || c.closest('.panel').style.visibility === 'hidden') return;
+      const w = c.clientWidth, h = c.clientHeight, r = Math.min(2, devicePixelRatio); if (c.width !== Math.round(w * r)) { c.width = w * r; c.height = h * r; }
+      const x = c.getContext('2d'); x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, w, h);
+      const N = 72, f = t.buf ? sound.pos(i) / t.buf.duration : 0;
+      for (let k = 0; k < N; k++) { const p = t.peaks ? t.peaks[k] : .04, past = k / N < f, a = Math.max(1.5, p * p * h * .9 * (past && on ? 1 + sound.level * .4 : 1)); x.fillStyle = past ? song.colors[2] : 'rgba(255,255,255,.34)'; x.fillRect(k / N * w, (h - a) / 2, Math.max(1, w / N * .42), a); }
+      c.setAttribute('aria-valuenow', Math.round(f * 100));
+    }; draw(); return () => cancelAnimationFrame(raf);
+  }, []);
+  if (!song.preview) return null;
+  const seek = e => { const b = cv.current.getBoundingClientRect(); sound.seek(i, Math.min(.999, Math.max(0, (e.clientX - b.left) / b.width))); if (!sound.playing(i)) sound.toggle(i); };
+  const key = e => { const d = { ArrowRight: .05, ArrowLeft: -.05 }[e.key]; if (d && t.buf) { e.preventDefault(); sound.seek(i, (sound.pos(i) / t.buf.duration + d + 1) % 1); } };
+  return html`<div class="player"><button type="button" class="play" aria-label=${`${on ? 'Pause' : 'Play'} preview of ${song.title}`} onClick=${() => sound.toggle(i)}>
+    <svg viewBox="0 0 24 24" aria-hidden="true">${on ? html`<path d="M9 7v10M15 7v10" />` : html`<path d="M9 6.5l9 5.5-9 5.5z" />`}</svg></button>
+    ${t.failed ? html`<p>Preview unavailable</p>` : html`<canvas ref=${cv} tabIndex="0" role="slider" aria-label=${`Position in ${song.title}`} aria-valuemin="0" aria-valuemax="100" onPointerDown=${seek} onKeyDown=${key}></canvas>`}</div>`;
+}
+
+export function App({ engine, sound }) {
+  const [, redraw] = useState(0), on = sound.on, dlg = useRef(), hero = useRef(), bars = useRef();
+  useEffect(() => {
+    const $ = s => document.querySelector(s), panels = [...document.querySelectorAll('.panel')], H = hero.current, end = $('.end'), nav = $('header');
+    const show = (el, o, y = 0) => { const v = o > .015; if (v) { el.style.opacity = o; el.style.transform = `translate(0,${Math.round(y)}px)`; } const s = v ? 'visible' : 'hidden'; if (el.style.visibility !== s) el.style.visibility = s; };
+    const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    engine.on.frame = e => {
+      const S = e.S; show(H, ss(23.5, 26.6, S.d) * S.intro, (27 - S.d) * 22);
+      e.worlds.forEach((W, i) => { const s = S.z - W.z; show(panels[i], ss(24, 14.2, s) * ss(6.5, 9, s), (s - 11) * 7 * (s > 14 ? 1 : .35)); });
+      show(end, ss(.82, 1, S.fin) * ss(40, 25, S.d)); nav.classList.toggle('in', S.d < 22 || S.z < -10);
+      if (bars.current && sound.track) bars.current.parentNode.style.setProperty('--t', sound.track.currentTime / (sound.track.duration || 1)); if (bars.current) bars.current.style.setProperty('--l', sound.on ? .35 + sound.level * 1.1 : .12);
+    };
+    engine.frame(0);
+    const f = () => redraw(x => x + 1); sound.listeners.add(f);
+    const go = instant => { const h = location.hash.slice(1), i = D.songs.findIndex(s => s.id === h); if (i >= 0) engine.travel(i, instant); return i >= 0; };
+    const onHash = () => go(false); addEventListener('hashchange', onHash);
+    const tap = e => { if (e.target.closest('a,button,canvas,dialog')) return; const i = engine.pick(e); if (i < 0) return; if (engine.S.fin > .5) engine.warpTo(i); else if (D.songs[i].preview) sound.toggle(i); else panels[i].querySelector('.links a').click(); };
+    addEventListener('click', tap);
+    const jumped = location.hash.length > 1 && go(true); engine.open(jumped);
+    if (!jumped && !engine.calm) {
+      const g = H.querySelectorAll('.wm g'), mid = 398, xs = GLYPHS.map(([, x]) => x);
+      gsap.timeline({ delay: 2.6 }).fromTo(g, { opacity: 0, x: i => mid - 28 + (xs[i] - mid) * .55 }, { opacity: 1, x: i => xs[i], duration: 3.2, ease: 'expo.out', stagger: { each: .09, from: 'center' } })
+        .fromTo(H.querySelectorAll('.wm text'), { opacity: 0 }, { opacity: 1, duration: 1 }, 1.6).fromTo('.tag', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 1.8, ease: 'power2.out' }, 1.5).fromTo('.cue', { opacity: 0 }, { opacity: 1, duration: 1.6 }, 2.8);
+    }
+    return () => { sound.listeners.delete(f); removeEventListener('hashchange', onHash); removeEventListener('click', tap); };
+  }, []);
+  const go = i => e => { e.preventDefault(); dlg.current.close(); if (i >= 0 && i < D.songs.length) { try { history.replaceState(null, '', '#' + D.songs[i].id); } catch {} } i < 0 ? engine.warpTo(i) : engine.travel(i); };
+  const shots = [...new Set([...D.songs.map(s => s.world), ...PASSING.slice(0, D.songs.length).map(p => p[0]), 'field'])].filter(k => SKIES[k]);
+  const social = D.social.filter(s => s.url);
+  return html`
+    <header><a href="#" class="home" aria-label="GRAVITA, back to the beginning" onClick=${go(-1)}><${Wordmark} /></a>
+      <nav><button type="button" onClick=${() => dlg.current.showModal()}>Music</button>
+        <label class=${`vol${on ? ' in' : ''}`}><span>Volume</span><input id="volume" type="range" min="0" max="1" step="0.01" value=${sound.vol} tabIndex=${on ? 0 : -1} style=${{ '--v': sound.vol }} onInput=${e => sound.volume(+e.target.value)} onChange=${() => {}} /></label>
+        <button type="button" class=${`snd${sound.trackUrl ? ' song' : ''}`} aria-pressed=${on} aria-label=${on ? 'Turn sound off' : 'Turn sound on'} onClick=${() => sound.press()}><i ref=${bars} aria-hidden="true"><b/><b/><b/><b/></i><span>${sound.waiting ? 'Tap for sound' : sound.trackUrl && sound.title ? (on ? sound.title : 'Paused') : on ? 'Sound on' : 'Sound off'}</span></button></nav></header>
+    <main>
+      <section class="hero" ref=${hero}><h1><${Wordmark} tm=${true} /></h1><p class="tag">${D.tagline}</p><button type="button" class="cue" onClick=${() => engine.travel(0)}><span>Scroll to Explore</span><i/></button></section>
+      ${D.songs.map((s, i) => html`<section key=${s.id} class=${`panel ${i % 2 ? 'l' : 'r'}`} style=${{ '--c': s.colors[2], visibility: 'hidden' }} aria-label=${s.title}>
+        <${Title} text=${s.title} /><p class="rel">${s.release}</p>${s.date && html`<p class="line">${s.date}</p>`}
+        ${SKIES[s.world] && html`<p class="place"><a href=${SKIES[s.world].url} target="_blank" rel="noopener"><b>${SKIES[s.world].name}</b>, ${s.world === 'earth' ? html`<${Now} />` : SKIES[s.world].far}</a><small>Image: ${SKIES[s.world].credit}</small></p>`}
+        <${Player} i=${i} song=${s} sound=${sound} /><${Listen} url=${s.spotify} title=${s.title} />
+        ${D.sampleNote && html`<p class="note">${D.sampleNote}</p>`}</section>`)}
+      <section class="end" style=${{ visibility: 'hidden' }}><h2>Music unites.</h2><p>Choose a cover to travel back to its world</p><${Listen} url=${D.spotify} title=${D.artist} />
+        <footer><span>© ${new Date().getFullYear()} ${D.artist}™</span>${social.map(s => html`<a key=${s.label} href=${s.url} target="_blank" rel="noopener">${s.label}</a>`)}<button type="button" onClick=${() => { dlg.current.showModal(); dlg.current.querySelector('.photos').scrollIntoView(); }}>Image credits</button><button type="button" onClick=${go(-1)}>Back to the beginning</button></footer></section>
+    </main>
+    <dialog ref=${dlg} aria-label="Music" onClick=${e => e.target === dlg.current && dlg.current.close()}><div>
+      <button type="button" class="x" aria-label="Close" onClick=${() => dlg.current.close()}><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+      <ol>${D.songs.map((s, i) => html`<li key=${s.id}><a href=${'#' + s.id} style=${{ '--c': s.colors[1] }} onClick=${go(i)}><img src=${s.cover} alt="" loading="lazy" /><span>${s.title}</span><small>${s.release}</small></a></li>`)}</ol>
+      <button type="button" class="hz" onClick=${go(D.songs.length)}>End of the journey</button>
+      <section class="photos"><h3>Images</h3><p>The regions of space on this site are real images. The Webb images are used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. All are cropped, color graded and given depth for this site. No endorsement by ESA, NASA, CSA or STScI is implied.</p>
+        <ul>${shots.map(k => html`<li key=${k}><a href=${SKIES[k].url} target="_blank" rel="noopener">${SKIES[k].name}</a><span>${SKIES[k].credit}</span></li>`)}</ul></section></div></dialog>`;
+}
+export const mount = (el, props) => ReactDOM.createRoot(el).render(html`<${App} ...${props} />`);
