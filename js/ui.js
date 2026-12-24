@@ -29,7 +29,7 @@ function Player({ i, song, sound }) {
     let raf; const draw = () => {
       raf = requestAnimationFrame(draw); const c = cv.current; if (!c || c.closest('.panel').style.visibility === 'hidden') return;
       const w = c.clientWidth, h = c.clientHeight, r = Math.min(3, devicePixelRatio); if (c.width !== Math.round(w * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); }
-      const x = c.getContext('2d'), P = t.peaks, N = Math.min(96, Math.floor(w / 4)), len = sound.length(i), at = sound.pos(i), f = len ? at / len : 0, live = sound.playing(i); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height);
+      const x = c.getContext('2d'), P = t.peaks, N = Math.min(96, Math.floor(w / 4)), len = sound.length(i), at = sound.pos(i), f = len ? at / len : 0, live = sound.playing(i), sig = live ? 0 : `${w} ${f} ${len} ${!!P}`; if (sig && sig === c.sig) return; c.sig = sig; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height);
       for (let k = 0; k < N; k++) { const p = P ? P[Math.floor((k + .5) / N * P.length)] : .3, past = (k + .5) / N < f, a = Math.max(2 * r, p * p * h * r * .92 * (past && live ? 1 + sound.level * .25 : 1)), q = Math.round(k / N * c.width), b = Math.max(1, Math.round(1.6 * r)); x.fillStyle = past ? song.colors[2] : 'rgba(255,255,255,.36)'; x.fillRect(q, Math.round((c.height - a) / 2), b, Math.round(a)); }
       c.setAttribute('aria-valuenow', Math.round(f * 100)); const s = f || live ? clock(at) : clock(len); if (tm.current && tm.current.textContent !== s) tm.current.textContent = s;
     }; draw(); return () => cancelAnimationFrame(raf);
@@ -46,7 +46,7 @@ export function App({ engine, sound }) {
   const [, redraw] = useState(0), on = sound.on, dlg = useRef(), hero = useRef(), bars = useRef();
   useEffect(() => {
     const $ = s => document.querySelector(s), panels = [...document.querySelectorAll('.panel')], H = hero.current, end = $('.end'), nav = $('header');
-    const show = (el, o, y = 0) => { const v = o > .015; if (v) { el.style.opacity = o; el.style.transform = `translate(0,${Math.round(y)}px)`; } const s = v ? 'visible' : 'hidden'; if (el.style.visibility !== s) el.style.visibility = s; };
+    const show = (el, o, y = 0) => { const v = o > .015; if (v) { el.style.opacity = o; el.style.transform = engine.mobile ? `translate3d(0,${y.toFixed(2)}px,0)` : `translate(0,${Math.round(y)}px)`; } const s = v ? 'visible' : 'hidden'; if (el.style.visibility !== s) el.style.visibility = s; };
     const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     engine.on.frame = e => {
       const S = e.S; show(H, ss(23.5, 26.6, S.d) * S.intro, (27 - S.d) * 22);
@@ -88,7 +88,7 @@ export function App({ engine, sound }) {
     </main>
     <dialog ref=${dlg} aria-label="Music" onClick=${e => e.target === dlg.current && dlg.current.close()}><div>
       <button type="button" class="x" aria-label="Close" onClick=${() => dlg.current.close()}><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
-      <ol>${D.songs.map((s, i) => html`<li key=${s.id}><a href=${'#' + s.id} style=${{ '--c': s.colors[1] }} onClick=${go(i)}><img src=${s.cover} alt="" loading="lazy" /><span>${s.title}</span><small>${s.release}</small></a></li>`)}</ol>
+      <ol>${D.songs.map((s, i) => html`<li key=${s.id}><a href=${'#' + s.id} style=${{ '--c': s.colors[1] }} onClick=${go(i)}><img src=${engine.phone ? s.cover.replace(/\.jpg$/, '-m.webp') : s.cover} alt="" loading="lazy" onError=${e => { if (!e.target.src.endsWith(s.cover)) e.target.src = s.cover; }} /><span>${s.title}</span><small>${s.release}</small></a></li>`)}</ol>
       <button type="button" class="hz" onClick=${go(D.songs.length)}>End of the journey</button>
       <section class="photos"><h3>Images</h3><p>The regions of space on this site are real images. The Webb images are used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. All are cropped, color graded and given depth for this site. No endorsement by ESA, NASA, CSA or STScI is implied.</p>
         <ul>${shots.map(k => html`<li key=${k}><a href=${SKIES[k].url} target="_blank" rel="noopener">${SKIES[k].name}</a><span>${SKIES[k].credit}</span></li>`)}</ul></section></div></dialog>`;

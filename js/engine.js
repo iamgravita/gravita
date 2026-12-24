@@ -17,13 +17,15 @@ export class Engine {
   constructor(canvas, data, sound) {
     this.canvas = canvas; this.songs = data.songs; this.sound = sound; this.n = data.songs.length;
     this.mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
+    this.phone = this.mobile && Math.min(innerWidth, innerHeight) < 600;
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false });
     this.r.autoClear = false; this.r.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.S = { z: 0, d: 27, inc: .105, intro: 1, fin: 0, shift: 1 };
     this.I = { fade: 0, stars: 0, disc: 0 };       // opening reveal, played once by time
     this.pt = { x: 0, y: 0, tx: 0, ty: 0 }; this.v = 0; this.t = 0; this.active = -1; this.on = {};
-    this.pr = Math.min(devicePixelRatio || 1, this.mobile ? 3 : 2); this.hq = this.pr < 1.5 ? 1.4 : 1; this.floor = Math.min(devicePixelRatio || 1, this.mobile ? 1.25 : 1); this.near = this.songs.map(() => 0);
+    this.pr = Math.min(devicePixelRatio || 1, this.mobile ? 2.25 : 2); this.sharp = Math.min(devicePixelRatio || 1, 3);  // on phones the covers keep the full screen resolution whatever the scene behind them uses
+    this.hq = this.pr < 1.5 ? 1.4 : 1; this.floor = Math.min(devicePixelRatio || 1, this.mobile ? 1.25 : 1); this.near = this.songs.map(() => 0);
     this.scene = new THREE.Scene(); this.front = new THREE.Scene(); this.uPt = { value: new THREE.Vector2() }; this.cam = new THREE.PerspectiveCamera(50, 1, .1, 9000);
     this.ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quad.frustumCulled = false;
@@ -48,15 +50,16 @@ export class Engine {
     step(); await new Promise(r => setTimeout(r));
     const tl = new THREE.TextureLoader();
     this.covers = this.songs.map(() => ({ value: null }));
-    await Promise.all(this.songs.map((s, i) => new Promise(ok => { const at = this.songs.findIndex(q => q.cover === s.cover); if (at < i) { this.covers[i] = this.covers[at]; step(); return ok(); } tl.load(s.cover, t => {
+    await Promise.all(this.songs.map((s, i) => new Promise(ok => { const at = this.songs.findIndex(q => q.cover === s.cover); if (at < i) { this.covers[i] = this.covers[at]; step(); return ok(); } const got = t => {
       t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; this.covers[i].value = t; this.r.initTexture(t); step(); ok();
-    }, undefined, () => { step(); ok(); }); })));
+    }, no = () => { step(); ok(); }, big = () => tl.load(s.cover, got, undefined, no);
+      this.phone ? tl.load(s.cover.replace(/\.jpg$/, '-m.webp'), got, undefined, big) : big(); })));
     // the opening only waits for the first region; the others arrive while it plays
     const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
     const blk = blank; this.earthMaps = { day: { value: blk }, dayR: { value: blk }, night: { value: blk }, nightR: { value: blk }, has: { value: 0 }, lon: { value: 0 } };
     this.shot = {}; for (const k in SKIES) this.shot[k] = { value: blank, on: 0 };
     const first = [this.songs[0].world, 'field'], small = this.mobile && !this.still || innerWidth * devicePixelRatio < 1300;
-    const fetchSky = k => k === 'earth' ? this.loadEarth() : new Promise(ok => { const q = SKIES[k], one = k === 'field'; tl.load(`sky/${q.file || k}${small && !one ? '-m' : ''}.webp`, t => {
+    const fetchSky = k => k === 'earth' ? this.loadEarth() : new Promise(ok => { const q = SKIES[k], one = k === 'field'; tl.load(`sky/${q.file || k}${small && !one ? '-m' : ''}.webp`, async t => { await this.calmly(t.image);
       t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = this.mobile ? 4 : 8; this.r.initTexture(t); const u = this.shot[k]; u.value = t; u.born = this.t; ok();
     }, undefined, () => ok()); });
     const used = new Set([...this.songs.map(q => q.world), ...PASSING.map(q => q[0])].filter(k => SKIES[k]));
@@ -105,14 +108,19 @@ export class Engine {
     this.songs.forEach((s, i) => this.world(s, i, put));
     this.uniq = this.songs.map((s, i) => i).filter(i => this.songs.findIndex(q => q.cover === this.songs[i].cover) === i);  // the closing orbit shows each cover once
   }
+  // phones: decode a picture off the main thread, then hand it over only while the page is still, never in the middle of a swipe
+  async calmly(img) {
+    if (!this.mobile || this.still || !this.st) return; try { await img.decode?.(); } catch {}
+    const t0 = performance.now(); do await new Promise(r => setTimeout(r, 60)); while (performance.now() - t0 < 6000 && (this.held || this.trip || this.idle < .25 || Math.abs(this.v) > 40));
+  }
   // the whole planet at low detail, and the half around the visitor at full detail
   async loadEarth() {
     const E = this.earthMaps, lon = place()[1], first = Math.round((lon + 180) / 45) - 2, img = n => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = `sky/earth/${n}.webp`; });
-    const tex = (src, gray) => { const t = new THREE.Texture(src); if (gray) t.format = THREE.RedFormat; else t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = this.mobile ? 8 : 16; t.needsUpdate = true; this.r.initTexture(t); return t; };
+    const tex = async (src, gray) => { await this.calmly(src); const t = new THREE.Texture(src); if (gray) t.format = THREE.RedFormat; else t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = this.mobile ? 8 : 16; t.needsUpdate = true; this.r.initTexture(t); return t; };
     try {
       E.lon.value = (first * 45 + 90 - 180) * Math.PI / 180;
-      const [d, n] = await Promise.all(['day', 'night'].map(img)); E.day.value = tex(d); E.night.value = tex(n, true);
-      for (const [k, to] of [['day', 'dayR'], ['night', 'nightR']]) { const s = await Promise.all([0, 1, 2, 3].map(i => img(k + ((first + i) % 8 + 8) % 8))), c = document.createElement('canvas'); c.width = 3840; c.height = s[0].naturalHeight; const x = c.getContext('2d'); s.forEach((q, i) => x.drawImage(q, i * 960, 0)); const t = tex(c, k === 'night'); t.wrapS = THREE.ClampToEdgeWrapping; E[to].value = t; }
+      const [d, n] = await Promise.all(['day', 'night'].map(img)); E.day.value = await tex(d); E.night.value = await tex(n, true);
+      for (const [k, to] of [['day', 'dayR'], ['night', 'nightR']]) { const s = await Promise.all([0, 1, 2, 3].map(i => img(k + ((first + i) % 8 + 8) % 8))), c = document.createElement('canvas'); c.width = 3840; c.height = s[0].naturalHeight; const x = c.getContext('2d'); for (let i = 0; i < 4; i++) { await this.calmly(s[i]); x.drawImage(s[i], i * 960, 0); } const t = await tex(c, k === 'night'); t.wrapS = THREE.ClampToEdgeWrapping; E[to].value = t; }
       E.has.value = 1;
     } catch (e) { console.warn('Earth images', e); }
   }
@@ -214,7 +222,8 @@ export class Engine {
 
   resize() {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight; if (!w || !h) return; this.w = w; this.h = h; const pr = this.pr, W = Math.round(w * pr), H = Math.round(h * pr);
-    this.r.setPixelRatio(1); this.r.setSize(W, H, false); this.cam.aspect = w / h; this.tall = w / h < 1; this.fov0 = this.tall ? 62 : w / h < 1.25 ? 56 : 50;
+    const cp = this.mobile ? Math.max(pr, this.sharp) : pr, CW = Math.round(w * cp), CH = Math.round(h * cp);
+    this.r.setPixelRatio(1); if (this.canvas.width !== CW || this.canvas.height !== CH) this.r.setSize(CW, CH, false); this.cam.aspect = w / h; this.tall = w / h < 1; this.fov0 = this.tall ? 62 : w / h < 1.25 ? 56 : 50;
     this.rt?.dispose(); this.rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: W * H > 5.5e6 || this.mobile ? 2 : 4 });
     const hs = this.hq; this.holeRT.setSize(Math.round(W * hs), Math.round(H * hs)); this.holeMat.uniforms.uRes.value.set(W * hs, H * hs);
     this.down?.forEach(t => t.dispose()); this.up?.forEach(t => t.dispose()); this.down = []; this.up = []; const N = this.mobile ? 5 : 6, o = { type: THREE.HalfFloatType, depthBuffer: false };
@@ -271,7 +280,7 @@ export class Engine {
     // render
     const R = this.r;
     this.holeBlit.visible = hole > .002;
-    if (hole > .002) { const h = U(this.holeMat); h.uD.value = S.d; h.uInc.value = S.inc; const open = !(S.fin > 0); h.uFov.value = Math.tan(this.fov0 * Math.PI / 360) * (open ? (this.tall ? .62 : .42 * Math.max(1, 1.5 / (this.w / this.h))) : 1); h.uPt.value.set(p.x, p.y); const asp = this.w / this.h; h.uShift.value.set(open ? (this.tall ? asp * .42 : asp * .70) * S.shift : 0, (open ? (this.tall ? .34 : .17) : (this.tall ? .25 : .23)) * S.shift); h.uStars.value = I.stars; h.uDisc.value = I.disc * (S.fin > 0 ? .85 : 1); h.uD.value *= S.fin > 0 ? (this.tall ? 1.35 : 1) : (this.tall ? .92 : .92); U(this.holeBlit.material).uO.value = hole; this.pass(this.holeMat, this.holeRT); }
+    if (hole > .002) { const h = U(this.holeMat); h.uD.value = S.d; h.uInc.value = S.inc; const open = !(S.fin > 0); h.uFov.value = Math.tan(this.fov0 * Math.PI / 360) * (open ? (this.tall ? .62 : .42 * Math.max(1, 1.5 / (this.w / this.h))) : 1); h.uPt.value.set(p.x, p.y); const asp = this.w / this.h; h.uShift.value.set(open ? (this.tall ? asp * .42 : asp * .70) * S.shift : 0, (open ? (this.tall ? .34 : .17) : (this.tall ? .25 : .23)) * S.shift); h.uStars.value = I.stars; h.uDisc.value = I.disc * (S.fin > 0 ? .85 : 1); h.uD.value *= S.fin > 0 ? (this.tall ? 1.35 : 1) : (this.tall ? .92 : .92); U(this.holeBlit.material).uO.value = hole; if (!this.mobile || this.still || Math.abs(this.pv) > 1e-5 || I.disc < 1 || (this.odd = !this.odd)) this.pass(this.holeMat, this.holeRT); }
     R.setRenderTarget(this.rt); R.clear(); R.render(this.scene, cam);
     let src = this.rt; this.down.forEach((d, i) => { const m = U(this.dm); m.uM.value = src.texture; m.uPx.value.set(1 / src.width, 1 / src.height); m.uTh.value = i ? 0 : .85; this.pass(this.dm, d); src = d; });
     for (let i = this.up.length - 1; i >= 0; i--) { const a = this.up[i], m = U(this.dm); m.uM.value = this.down[i].texture; m.uPx.value.set(0, 0); m.uTh.value = 0; this.pass(this.dm, a); const u = U(this.um); u.uM.value = src.texture; u.uPx.value.set(.5 / src.width, .5 / src.height); u.uK.value = .92; this.pass(this.um, a); src = a; }
@@ -282,7 +291,7 @@ export class Engine {
   }
   // follow the scroll like something with mass: critically damped, no jerks
   drive(dt) {
-    const w = this.calm ? 30 : 5.2, x = this.prog - this.goal, e = Math.exp(-w * dt), k = (this.pv + w * x) * dt;
+    const w = this.calm ? 30 : this.mobile ? 7.5 : 5.2, x = this.prog - this.goal, e = Math.exp(-w * dt), k = (this.pv + w * x) * dt;
     this.prog = this.goal + (x + k) * e; this.pv = (this.pv - w * k) * e; this.tl.progress(clamp(this.prog)); this.idle += dt;
     // gravity: stop close to a song and it draws you in
     if (!this.calm && !this.trip && !this.held && this.idle > .5 && this.idle < 9) { this.idle = 9; const T = this.goal * this.total; this.legs.forEach(([a, b], i) => { if (T > b - 51 && T < b + 4) this.travel(i); }); }
@@ -294,7 +303,7 @@ export class Engine {
     // visit every world once, so nothing has to load mid-flight
     for (let i = 0; i < this.n; i++) for (const back of [320, 11]) { S.z = this.zs[i + 1] + back; go(); }
     S.z = -LEG + 11; go(); const t0 = performance.now(); let n = 0; while (n < 5 && performance.now() - t0 < 700) { go(); n++; } const ms = (performance.now() - t0) / n;
-    if (ms > 12) { this.pr = Math.max(this.floor, this.pr * Math.sqrt(12 / ms)); this.resize(); }
+    if (this.mobile && ms > 34) this.sharp = Math.min(this.sharp, 2); if (ms > 12) { this.pr = Math.max(this.floor, this.pr * Math.sqrt(12 / ms)); this.resize(); }
     S.z = z; S.intro = it;
     if (it) { Object.assign(this.I, { stars: 1, disc: 1 }); go(); const t1 = performance.now(); go(); go(); const m2 = (performance.now() - t1) / 2; Object.assign(this.I, { stars: 0, disc: 0 }); if (m2 > 13) { this.hq = Math.max(.6, this.hq * Math.sqrt(13 / m2)); this.resize(); } }
     this.still = false; this.lz = undefined; this.v = 0;
@@ -303,11 +312,14 @@ export class Engine {
     let last = performance.now(), acc = 0, n = 0;
     const loop = now => { this.raf = requestAnimationFrame(loop); if (document.hidden) { last = now; return; } const d = now - last; last = now; this.frame(d / 1000);
       // keep it smooth: lower the resolution if frames run long
-      if (d < 200) { acc += d; if (++n === 50) { if (acc / n > 23) { if (Math.max(this.S.intro, this.S.fin) > .5 && this.hq > .5) { this.hq = Math.max(.5, this.hq * .82); this.resize(); } else if (this.pr > this.floor) { this.pr = Math.max(this.floor, this.pr * clamp(Math.sqrt(16 * n / acc), .72, .93)); this.resize(); } } acc = n = 0; } } };
+      if (d < 200 && !this.locked) { acc += d; if (++n === 50) { const avg = acc / n, b = this.before; this.before = null;
+        // a phone in low power mode runs at 30 frames whatever we do: if a lower resolution did not help, take it back and leave it
+        if (this.mobile && b && avg > b.avg * .92) { if (avg < 36) { this.pr = b.pr; this.hq = b.hq; this.resize(); } this.locked = avg < 36; }
+        else if (avg > 23) { if (this.mobile) this.before = { avg, pr: this.pr, hq: this.hq }; if (Math.max(this.S.intro, this.S.fin) > .5 && this.hq > .5) { this.hq = Math.max(.5, this.hq * .82); this.resize(); } else if (this.pr > this.floor) { this.pr = Math.max(this.floor, this.pr * clamp(Math.sqrt(16 * n / acc), .72, .93)); this.resize(); } } acc = n = 0; } } };
     this.raf = requestAnimationFrame(loop);
     let W = innerWidth, H = innerHeight;
     addEventListener('resize', () => { if (innerWidth === W && Math.abs(innerHeight - H) < 140 && this.mobile) return; W = innerWidth; H = innerHeight; this.resize(); this.frame(0); ScrollTrigger.refresh(); });
-    addEventListener('pointermove', e => { this.pt.tx = e.clientX / innerWidth * 2 - 1; this.pt.ty = 1 - e.clientY / innerHeight * 2; if (e.pointerType === 'mouse') { const h = e.target.closest?.('a,button,canvas,dialog') ? -1 : this.pick(e); if (h !== this.hov) { this.hov = h; document.documentElement.style.cursor = h >= 0 ? 'pointer' : ''; } } }, { passive: true });
+    addEventListener('pointermove', e => { if (this.mobile && e.pointerType !== 'mouse') return; this.pt.tx = e.clientX / innerWidth * 2 - 1; this.pt.ty = 1 - e.clientY / innerHeight * 2; if (e.pointerType === 'mouse') { const h = e.target.closest?.('a,button,canvas,dialog') ? -1 : this.pick(e); if (h !== this.hov) { this.hov = h; document.documentElement.style.cursor = h >= 0 ? 'pointer' : ''; } } }, { passive: true });
     for (const e of ['wheel', 'touchstart', 'keydown']) addEventListener(e, () => { this.trip?.kill(); this.trip = null; this.idle = 0; if (e === 'touchstart') this.held = true; }, { passive: true });
     for (const e of ['touchend', 'touchcancel']) addEventListener(e, () => { this.held = false; this.idle = 0; }, { passive: true });
   }
