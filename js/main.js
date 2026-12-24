@@ -1,6 +1,6 @@
 import { Engine } from './engine.js';
 import { Sound } from './audio.js';
-import { mount } from './ui.js';
+import { mount, gate } from './ui.js';
 const D = window.GRAVITA, load = document.getElementById('load'), root = document.documentElement;
 window.gsap.registerPlugin(window.ScrollTrigger);
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -12,11 +12,13 @@ try {
   engine.still = !!window.__still; window.gravita = engine;
   await engine.load(p => load.style.setProperty('--p', p));
   scrollTo(0, 0); engine.route(document.getElementById('track'));
+  const held = !engine.still && await sound.auto(); engine.later?.();
+  if (held) { load.classList.add('done'); await gate(); scrollTo(0, 0); }
   mount(document.getElementById('app'), { engine, sound });
   if (!engine.still) engine.run();
-sound.auto(); document.addEventListener('visibilitychange', () => sound.rest(document.hidden));
+  if (engine.still) sound.auto(); document.addEventListener('visibilitychange', () => sound.rest(document.hidden));
   addEventListener('click', e => { if (sound.on && e.target.closest?.('a[href*="spotify.com"]')) sound.setOn(false); });
-  load.classList.add('done'); engine.later?.();
+  load.classList.add('done');
 } catch (e) {
   console.error(e); root.classList.add('flat'); load.classList.add('done');
   // no WebGL: a plain, fully working list of releases

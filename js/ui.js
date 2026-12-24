@@ -93,4 +93,11 @@ export function App({ engine, sound }) {
       <section class="photos"><h3>Images</h3><p>The regions of space on this site are real images. The Webb images are used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. All are cropped, color graded and given depth for this site. No endorsement by ESA, NASA, CSA or STScI is implied.</p>
         <ul>${shots.map(k => html`<li key=${k}><a href=${SKIES[k].url} target="_blank" rel="noopener">${SKIES[k].name}</a><span>${SKIES[k].credit}</span></li>`)}</ul></section></div></dialog>`;
 }
+// Shown only when the browser holds the sound back: one click opens the site and starts the music with it
+export const gate = () => new Promise(ok => {
+  const el = document.createElement('div'); el.id = 'gate'; document.body.append(el); const root = ReactDOM.createRoot(el); let gone = false;
+  const enter = () => { if (gone) return; gone = true; removeEventListener('keydown', key); el.classList.add('out'); setTimeout(() => { root.unmount(); el.remove(); }, 900); ok(); };
+  const key = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); enter(); } }; addEventListener('keydown', key); el.addEventListener('click', enter);
+  root.render(html`<${Wordmark} tm=${true} /><button type="button" aria-label="Enter GRAVITA with sound">Enter</button>`); requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
+});
 export const mount = (el, props) => ReactDOM.createRoot(el).render(html`<${App} ...${props} />`);

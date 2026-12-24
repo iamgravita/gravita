@@ -58,14 +58,17 @@ export class Sound {
   // Start on arrival. Most browsers refuse until the visitor touches the page,
   // so if that happens the first tap, click or key starts it instead.
   async auto() {
-    if (!this.trackUrl) return; try { if (localStorage.getItem('gravita-sound') === 'off') return; } catch {}
+    if (!this.trackUrl) return false; try { if (localStorage.getItem('gravita-sound') === 'off') return false; } catch {}
     const EV = ['pointerup', 'touchend', 'click', 'keydown'], off = () => EV.forEach(n => removeEventListener(n, go, true));
     // no time limit and no cancelling: on a slow connection the song may need a while, and one tap arrives here as several events
     const check = () => { if (this.on || this.track.paused || this.ctx.state !== 'running') return; off(); this.waiting = false; if (this.track.currentTime > .3) this.track.currentTime = 0; this.setOn(true); };  // some browsers run the song silently before sound is allowed: begin again at the first audible moment
-    const start = () => { this.init(); this.ctx.onstatechange = check; this.ctx.resume().then(check, () => {}); return this.track.play().then(check, () => {}); };
+    const start = () => { this.init(); this.ctx.onstatechange = check; this.ctx.resume().then(check, () => {}); return this.track.play().then(() => { check(); return true; }, e => e.name !== 'NotAllowedError'); };
     const go = e => { if (this.on || e.target.closest?.('.snd,.vol')) { off(); this.waiting = false; return; } start(); };
-    EV.forEach(n => addEventListener(n, go, true)); start();
+    EV.forEach(n => addEventListener(n, go, true)); const first = start();
     setTimeout(() => { if (!this.on && !this.busy()) { this.waiting = true; this.emit(); } }, 700);
+    // tells the page whether the browser is holding the sound back
+    const wait = ms => new Promise(r => setTimeout(r, ms)), ok = await Promise.race([first, wait(500).then(() => true)]); if (ok && this.ctx.state !== 'running') await wait(150);
+    return !ok || this.ctx.state !== 'running';
   }
   // quiet while the tab is hidden, unless a song was chosen: that keeps playing
   rest(v) {
