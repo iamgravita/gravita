@@ -45,7 +45,7 @@ function Player({ i, song, sound }) {
 }
 
 export function App({ engine, sound }) {
-  const [, redraw] = useState(0), on = sound.on, dlg = useRef(), hero = useRef(), bars = useRef(), hint = useRef(), pd = useRef(), [shot, setShot] = useState(null), [mine, setMine] = useState(() => { try { return JSON.parse(localStorage.getItem('gravita-light')); } catch { return null; } });
+  const [, redraw] = useState(0), on = sound.on, dlg = useRef(), hero = useRef(), bars = useRef(), hint = useRef(), iss = useRef(), pd = useRef(), [shot, setShot] = useState(null), [mine, setMine] = useState(() => { try { return JSON.parse(localStorage.getItem('gravita-light')); } catch { return null; } });
   useEffect(() => { if (!engine.feat.light) return; engine.shine(mine); try { mine ? localStorage.setItem('gravita-light', JSON.stringify(mine)) : localStorage.removeItem('gravita-light'); } catch {} }, [mine]);
   // the visitor's part of the world only, moved a little at random: never an exact place
   const light = () => { if (mine) return setMine(null); const [a, o] = place(), r = () => (Math.random() - .5) * 3; setMine([a + r(), o + r()]); };
@@ -58,7 +58,8 @@ export function App({ engine, sound }) {
     engine.on.frame = e => {
       const S = e.S; show(H, ss(23.5, 26.6, S.d) * S.intro, (27 - S.d) * 22);
       e.worlds.forEach((W, i) => { const s = S.z - W.z; show(panels[i], ss(24, 14.2, s) * ss(6.5, 9, s), (s - 11) * 7 * (s > 14 ? 1 : .35)); });
-      { const s = e.near.length ? Math.max(...e.near) : 0; show(hint.current, e.felt || !e.feat.hold ? 0 : ss(0, 1, 1 - S.intro) * ss(.75, .95, S.open) * (1 - S.fin) * ss(.12, .0, s) * (S.away > 0 ? 0 : 1)); }
+      { const s = e.near.length ? Math.max(...e.near) : 0; { const k = e.issShow || 0, el = iss.current; show(el, k); if (k > .015) { const n = Math.floor(e.clock() / 1000); if (n !== el.n) { el.n = n; const w = e.iss.words(); if (w) { const [, a, b] = el.children; if (a.textContent !== w.over) a.textContent = w.over; b.textContent = w.how; } } } }
+        show(hint.current, e.felt || !e.feat.hold ? 0 : ss(0, 1, 1 - S.intro) * ss(.75, .95, S.open) * (1 - S.fin) * ss(.12, .0, s) * (S.away > 0 ? 0 : 1) * ss(.30, .15, e.iss?.model?.visible ? S.iss : 0)); }
       show(end, ss(.82, 1, S.fin) * ss(40, 25, S.d)); nav.classList.toggle('in', S.d < 22 || S.z < -10);
       if (bars.current && sound.track) bars.current.parentNode.style.setProperty('--t', sound.cur >= 0 && !sound.held ? sound.pos(sound.cur) / (sound.length(sound.cur) || 1) : sound.track.currentTime / (sound.track.duration || 1)); if (bars.current) bars.current.style.setProperty('--l', sound.on ? .35 + sound.level * 1.1 : .12);
     };
@@ -85,7 +86,7 @@ export function App({ engine, sound }) {
     return () => { sound.listeners.delete(f); removeEventListener('hashchange', onHash); removeEventListener('click', tap); for (const [n, f2] of EV) removeEventListener(n, f2); };
   }, []);
   const go = i => e => { e.preventDefault(); dlg.current.close(); if (i >= 0 && i < D.songs.length) { try { history.replaceState(null, '', '#' + D.songs[i].id); } catch {} } i < 0 ? engine.warpTo(i) : engine.travel(i); };
-  const shots = [...new Set([...D.songs.map(s => s.world), ...PASSING.slice(0, D.songs.length).map(p => p[0]), 'field'])].filter(k => SKIES[k]);
+  const shots = [...new Set([...D.songs.map(s => s.world), ...PASSING.slice(0, D.songs.length).map(p => p[0]), 'station', 'field'])].filter(k => SKIES[k]);
   const social = D.social.filter(s => s.url);
   return html`
     <header><a href="#" class="home" aria-label="GRAVITA, back to the beginning" onClick=${go(-1)}><${Wordmark} /></a>
@@ -102,6 +103,7 @@ export function App({ engine, sound }) {
       <section class="end" style=${{ visibility: 'hidden' }}><h2>Music unites.</h2><p>Choose a cover to travel back to its world</p><${Listen} url=${D.spotify} title=${D.artist} />
         <footer><span>© ${new Date().getFullYear()} ${D.artist}™</span>${social.map(s => html`<a key=${s.label} href=${s.url} target="_blank" rel="noopener">${s.label}</a>`)}<button type="button" onClick=${() => { dlg.current.showModal(); dlg.current.querySelector('.photos').scrollIntoView(); }}>Image credits</button><button type="button" onClick=${go(-1)}>Back to the beginning</button></footer></section>
     </main>
+    <div class="iss" ref=${iss} style=${{ visibility: 'hidden' }}><h2>International Space Station</h2><p></p><p></p><small>Where it is right now. 3D model: NASA</small></div>
     <p class="hint" ref=${hint} style=${{ visibility: 'hidden' }}>Press and hold to send a pulse</p>
     <dialog ref=${pd} class="poster" aria-label="Poster" onClose=${closed} onClick=${e => e.target === e.currentTarget && pd.current.close()}><div>
       <button type="button" class="x" aria-label="Close" onClick=${() => pd.current.close()}><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>

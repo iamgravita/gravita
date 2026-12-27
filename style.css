@@ -102,3 +102,7 @@ header .home{width:136px}nav{gap:22px}header .vol,header .vol.in{display:none}.s
 @media(max-aspect-ratio:1/1) and (max-height:600px){.end>p{display:none}.end h2{font-size:28px}.end footer{margin-top:0;font-size:14px;gap:0 20px}}
 
 .wx{display:block;margin-top:2px;color:#fff}.panel .place .wx{font-size:inherit}
+
+/* the space station, passing */
+.iss{position:fixed;z-index:2;left:var(--gx);top:calc(17*var(--vh,1vh));max-width:min(520px,40vw);pointer-events:none;font-size:18px;line-height:1.5;text-shadow:0 0 14px #000,0 0 4px #000a}.iss h2{font-size:clamp(28px,2.9vw,46px);line-height:1.15;letter-spacing:.02em;margin-bottom:12px}.iss p+p{color:#d6d4e0;font-variant-numeric:tabular-nums}.iss small{display:block;margin-top:8px;font-size:13px;color:#a9a7b8}
+@media(max-aspect-ratio:1/1){.iss{right:var(--gx);max-width:none;top:calc(var(--top) + 74px);text-align:center}.iss h2{font-size:clamp(25px,6.6vw,44px);margin-bottom:8px}}@media(max-height:520px){.iss{top:64px;font-size:15px}.iss h2{font-size:24px;margin-bottom:4px}}
