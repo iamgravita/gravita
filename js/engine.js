@@ -216,11 +216,14 @@ export class Engine {
   // Earth is a place to stop. Arriving there ends the scroll; the next one flies you past it in a single glide,
   // and scrolling is only handed back once the planet is behind you. The same on the way back.
   guard(p) {
+    // while the window is changing size the scroll position means nothing: keep the place we had
+    if (this.refitting) return true; if (this.fitted && this.view) { const [w, h] = this.fitted.split(',').map(Number), V = this.view.large; if (V.offsetWidth !== w || Math.abs(V.offsetHeight - h) > 140) return true; }
     const P = this.earthStop; if (!P) return false; if (P.on) return true; const T = p * this.total;
-    if (this.trip || this.warping) { P.side = T < P.at - 6 ? 'before' : T < P.at + 6 ? 'at' : 'after'; return false; }
+    if (this.trip || this.warping) { P.side = T < P.at - 9 ? 'before' : T < P.at + 9 ? 'at' : 'after'; return false; }
     if (P.side === 'before' && T >= P.at) { this.halt(); return true; }
-    if (P.side === 'at') { if (T > P.at + 5) { this.flyPast(P.out, 5.6); return true; } if (T < P.at - 6) P.side = 'before'; }
-    if (P.side === 'after' && T < P.out - 5) { this.flyPast(P.at, 4.4); return true; }
+    if (P.side === 'at') { if (Math.abs(T - P.at) > 9 && performance.now() - (this.input || 0) > 1500) return true; if (T > P.at + 9) { this.flyPast(P.out, 5.6); return true; } if (T < P.at - 9) P.side = 'before'; }
+    if (P.side === 'after' && T < P.out - 9 && T > P.out - 60 && performance.now() - (this.input || 0) > 4000) return true;
+    if (P.side === 'after' && T < P.out - 9) { this.flyPast(P.at, 4.4); return true; }
     return false;
   }
   grip(on) {  // take the scroll away, or give it back
@@ -279,11 +282,12 @@ export class Engine {
   }
 
   // a finger on the glass, or a page still gliding: not the moment to change size
-  busyHand() { return !!this.earthStop?.on || this.mobile && this.st && (this.held || this.g.on || !!this.trip || this.idle < .25); }
-  fits() { const V = this.view, k = [V.large.offsetWidth, V.large.offsetHeight, V.small.offsetHeight].join(); if (k === this.fitted) return true; this.fitted = k; return false; }
+  busyHand() { return !!this.earthStop?.on || this.warping || this.mobile && this.st && (this.held || this.g.on || !!this.trip || this.idle < .25); }
+  fits() { const V = this.view, k = [V.large.offsetWidth, V.large.offsetHeight, V.small.offsetHeight].join(); if (k === this.fitted) return true; this.fitted = k; this.refitting = true; return false; }
   refit() {
-    if (!this.st || this.warping) { this.fitted = ''; return; } const p = this.goal; this.phone = this.mobile && Math.min(this.view.large.offsetWidth, this.view.large.offsetHeight) < 600;
+    if (!this.st) { this.fitted = ''; this.refitting = false; return; } const p = this.goal; this.phone = this.mobile && Math.min(this.view.large.offsetWidth, this.view.large.offsetHeight) < 600;
     this.resize(); ScrollTrigger.refresh(); scrollTo(0, p * (this.st.end - this.st.start)); ScrollTrigger.update(); this.goal = this.prog = p; this.pv = 0; this.idle = 9; if (!this.still) { this.tl.progress(p); this.lz = undefined; this.frame(0); }
+    clearTimeout(this.settle); this.settle = setTimeout(() => { if (!this.trip && !this.held) scrollTo(0, p * (this.st.end - this.st.start)); ScrollTrigger.update(); this.refitting = false; }, 260);  // the browser's own scroll events for the change arrive a moment later
   }
 
   frame(dt) {
@@ -416,6 +420,7 @@ export class Engine {
     this.raf = requestAnimationFrame(loop);
     addEventListener('pointermove', e => { if (this.mobile && e.pointerType !== 'mouse') return; this.pt.tx = e.clientX / this.w * 2 - 1; this.pt.ty = 1 - e.clientY / this.h * 2; if (e.pointerType === 'mouse') { const h = e.target.closest?.('a,button,canvas,dialog') ? -1 : this.pick(e); if (h !== this.hov) { this.hov = h; document.documentElement.style.cursor = h >= 0 ? 'pointer' : ''; } } }, { passive: true });
     for (const e of ['wheel', 'touchstart', 'keydown']) addEventListener(e, () => { this.trip?.kill(); this.trip = null; this.idle = 0; if (e === 'touchstart') this.held = true; }, { passive: true });
+    for (const e of ['wheel', 'touchstart', 'touchmove', 'touchend', 'keydown', 'pointerdown']) addEventListener(e, () => { this.input = performance.now(); if (this.earthStop?.side === 'at' && !this.earthStop.on) requestAnimationFrame(() => this.guard(scrollY / (this.st.end - this.st.start))); }, { passive: true });
     for (const e of ['touchend', 'touchcancel']) addEventListener(e, () => { this.held = false; this.idle = 0; }, { passive: true });
   }
   pick(e) {
