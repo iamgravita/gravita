@@ -202,7 +202,7 @@ export class Engine {
       this.stops.push(t + LEN.dwell * .4); tl.to(S, { z: z + 9, duration: LEN.dwell }, t); t += LEN.dwell;
     }
     // leaving the last world: on past it, low over the surface as it slides away underneath ...
-    const zl = this.zs[n] - 34, E = LEN.end; tl.to(S, { z: zl, duration: LEN.leave, ease: x => .16 * x + .84 * x * x }, t).to(S, { away: 1, duration: LEN.leave, ease: x => .35 * x + .65 * x * x * (3 - 2 * x) }, t); t += LEN.leave;
+    const zl = this.zs[n] - 34, E = LEN.end; tl.to(S, { z: zl, duration: LEN.leave, ease: x => .16 * x + .84 * x * x }, t).to(S, { away: 1, duration: LEN.leave, ease: x => .35 * x + .65 * x * x * (3 - 2 * x) }, t); t += LEN.leave; this.earthStop = this.songs[n - 1].world === 'earth' && !this.calm ? { at: this.stops[n - 1], out: t + 30, side: 'before', on: '' } : null;
     // ... Earth is behind now, so back up to light speed ...
     tl.to(S, { hyper: .85, duration: 62, ease: 'sine.inOut' }, t - 24).to(S, { hyper: 0, duration: 84, ease: 'sine.inOut' }, t + 48); t += LEN.jump;
     const h = t - 32;
@@ -211,12 +211,37 @@ export class Engine {
     t += LEN.end; this.stops.push(t + 10); tl.to(S, { d: 18.5, duration: LEN.rest }, t); t += LEN.rest;
     this.total = t; track.style.height = `calc(${t} * var(--vh, 1vh) + 100 * var(--vh, 1vh))`;
     ScrollTrigger.config({ ignoreMobileResize: true });
-    this.st = ScrollTrigger.create({ trigger: track, start: 'top top', end: 'bottom bottom', onUpdate: s => { if (s.progress !== this.goal) this.dir = Math.sign(s.progress - this.goal); this.goal = s.progress; this.idle = 0; } }); this.goal = 0; this.prog = 0; this.pv = 0; this.idle = 9;
+    this.st = ScrollTrigger.create({ trigger: track, start: 'top top', end: 'bottom bottom', onUpdate: s => { if (this.guard(s.progress)) return; if (s.progress !== this.goal) this.dir = Math.sign(s.progress - this.goal); this.goal = s.progress; this.idle = 0; } }); this.goal = 0; this.prog = 0; this.pv = 0; this.idle = 9;
   }
+  // Earth is a place to stop. Arriving there ends the scroll; the next one flies you past it in a single glide,
+  // and scrolling is only handed back once the planet is behind you. The same on the way back.
+  guard(p) {
+    const P = this.earthStop; if (!P) return false; if (P.on) return true; const T = p * this.total;
+    if (this.trip || this.warping) { P.side = T < P.at - 6 ? 'before' : T < P.at + 6 ? 'at' : 'after'; return false; }
+    if (P.side === 'before' && T >= P.at) { this.halt(); return true; }
+    if (P.side === 'at') { if (T > P.at + 5) { this.flyPast(P.out, 5.6); return true; } if (T < P.at - 6) P.side = 'before'; }
+    if (P.side === 'after' && T < P.out - 5) { this.flyPast(P.at, 4.4); return true; }
+    return false;
+  }
+  grip(on) {  // take the scroll away, or give it back
+    const h = document.documentElement; this.swallow ||= e => { this.earthStop.last = performance.now(); if (e.type === 'keydown' ? /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key) && !e.target.closest?.('a,button,input') : !e.target.closest?.('dialog')) { if (e.cancelable) e.preventDefault(); } };
+    for (const n of ['wheel', 'touchmove', 'keydown']) on ? addEventListener(n, this.swallow, { passive: false }) : removeEventListener(n, this.swallow, { passive: false });
+    if (this.mobile) h.style.overflow = on ? 'hidden' : '';
+  }
+  halt() {
+    const P = this.earthStop, y = P.at / this.total * (this.st.end - this.st.start), t0 = performance.now(); P.on = 'halt'; P.side = 'at'; P.last = t0; this.goal = P.at / this.total; this.grip(true); scrollTo(0, y);
+    const free = () => { if (P.on !== 'halt') return; const n = performance.now(); if (n - t0 < 600 || (n - t0 < 3500 && n - P.last < 260) || this.held) return P.wait = setTimeout(free, 60); this.letGo(P.at); }; P.wait = setTimeout(free, 500);
+  }
+  flyPast(to, s) {
+    const P = this.earthStop, L = this.st.end - this.st.start, o = { T: clamp(this.goal) * this.total }; P.on = 'fly'; P.last = 0; this.grip(true); this.dir = Math.sign(to - o.T);
+    P.run = gsap.to(o, { T: to, duration: s, ease: 'sine.inOut', onUpdate: () => { this.goal = o.T / this.total; this.idle = 0; scrollTo(0, this.goal * L); }, onComplete: () => { if (to === P.at) { P.on = ''; this.grip(false); this.halt(); } else this.letGo(to); } });
+  }
+  letGo(T) { const P = this.earthStop; clearTimeout(P.wait); P.run?.kill(); P.run = null; P.side = T === P.at ? 'at' : 'after'; this.goal = T / this.total; this.grip(false); scrollTo(0, this.goal * (this.st.end - this.st.start)); ScrollTrigger.update(); P.on = ''; this.idle = T === P.at ? 9 : 0; }
+  unpass() { const P = this.earthStop; if (!P?.on) return; clearTimeout(P.wait); P.run?.kill(); P.run = null; P.on = ''; this.grip(false); }
   scrollOf(i) { return i < 0 ? 0 : this.stops[i] / this.total * (this.st.end - this.st.start); }
   travel(i, instant) {
-    const y = this.scrollOf(i), from = scrollY; this.trip?.kill();
-    if (instant || this.calm) { scrollTo(0, y); this.goal = this.prog = i < 0 ? 0 : this.stops[i] / this.total; this.pv = 0; this.lz = undefined; return; }
+    this.unpass(); const y = this.scrollOf(i), from = scrollY; this.trip?.kill();
+    if (instant || this.calm) { if (this.earthStop) this.earthStop.side = i < this.n - 1 ? 'before' : i === this.n - 1 ? 'at' : 'after'; scrollTo(0, y); this.goal = this.prog = i < 0 ? 0 : this.stops[i] / this.total; this.pv = 0; this.lz = undefined; return; }
     const o = { y: from }; this.trip = gsap.to(o, { y, duration: clamp(1.6 + Math.abs(y - from) / innerHeight * .28, 1.8, 5.2), ease: 'sine.inOut', onUpdate: () => scrollTo(0, o.y), onComplete: () => { this.trip = null; } });
   }
   // instant warp: a blink, and you drop out of light speed at the destination
@@ -254,7 +279,7 @@ export class Engine {
   }
 
   // a finger on the glass, or a page still gliding: not the moment to change size
-  busyHand() { return this.mobile && this.st && (this.held || this.g.on || !!this.trip || this.idle < .25); }
+  busyHand() { return !!this.earthStop?.on || this.mobile && this.st && (this.held || this.g.on || !!this.trip || this.idle < .25); }
   fits() { const V = this.view, k = [V.large.offsetWidth, V.large.offsetHeight, V.small.offsetHeight].join(); if (k === this.fitted) return true; this.fitted = k; return false; }
   refit() {
     if (!this.st || this.warping) { this.fitted = ''; return; } const p = this.goal; this.phone = this.mobile && Math.min(this.view.large.offsetWidth, this.view.large.offsetHeight) < 600;
@@ -365,7 +390,7 @@ export class Engine {
     const w = this.calm ? 30 : this.mobile ? 7.5 : 5.2, x = this.prog - this.goal, e = Math.exp(-w * dt), k = (this.pv + w * x) * dt;
     this.prog = this.goal + (x + k) * e; this.pv = (this.pv - w * k) * e; this.tl.progress(clamp(this.prog)); this.idle += dt;
     // gravity: stop close to a song and it draws you in
-    if (!this.calm && !this.trip && !this.held && this.idle > .5 && this.idle < 9) { this.idle = 9; const T = this.goal * this.total; this.legs.forEach(([a, b], i) => { if (T > b - 51 && T < b + 4) this.travel(i); });
+    if (!this.calm && !this.trip && !this.earthStop?.on && !this.held && this.idle > .5 && this.idle < 9) { this.idle = 9; const T = this.goal * this.total; this.legs.forEach(([a, b], i) => { if (T > b - 51 && T < b + 4) this.travel(i); });
       if (T > this.stops[this.n] - 75 && T < this.stops[this.n] - 6 && this.dir > 0) this.travel(this.n); }
   }
   // time a few real frames behind the loader and pick the sharpest size that stays smooth
