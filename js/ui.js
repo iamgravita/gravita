@@ -64,6 +64,7 @@ export function App({ engine, sound }) {
     };
     engine.frame(0);
     const f = () => redraw(x => x + 1); sound.listeners.add(f);
+    engine.on.weather = f;
     const go = instant => { const h = location.hash.slice(1), i = D.songs.findIndex(s => s.id === h); if (i >= 0) engine.travel(i, instant); return i >= 0; };
     const onHash = () => go(false); addEventListener('hashchange', onHash);
     // press and hold anywhere: you become the mass. A swipe still scrolls, a tap still taps.
@@ -95,7 +96,7 @@ export function App({ engine, sound }) {
       <section class="hero" ref=${hero}><h1><${Wordmark} tm=${true} /></h1><p class="tag">${D.tagline}</p><button type="button" class="cue" onClick=${() => engine.travel(0)}><span>Scroll to Explore</span><i/></button></section>
       ${D.songs.map((s, i) => html`<section key=${s.id} class=${`panel ${i % 2 ? 'l' : 'r'}`} style=${{ '--c': s.colors[2], visibility: 'hidden' }} aria-label=${s.title}>
         <${Title} text=${s.title} /><p class="rel">${s.release}</p>${s.date && html`<p class="line">${s.date}</p>`}
-        ${SKIES[s.world] && html`<p class="place"><a href=${SKIES[s.world].url} target="_blank" rel="noopener"><b>${SKIES[s.world].name}</b>, ${s.world === 'earth' ? html`<${Now} />` : SKIES[s.world].far}</a><small>Image: ${SKIES[s.world].credit}</small></p>`}
+        ${SKIES[s.world] && html`<p class="place"><a href=${SKIES[s.world].url} target="_blank" rel="noopener"><b>${SKIES[s.world].name}</b>, ${s.world === 'earth' ? html`<${Now} />` : SKIES[s.world].far}</a>${s.world === 'earth' && engine.wx?.here && html`<span class="wx">${engine.wx.here.temp} and ${engine.wx.here.sky} in ${engine.wx.here.city}</span>`}<small>Image: ${SKIES[s.world].credit}</small></p>`}
         <${Player} i=${i} song=${s} sound=${sound} /><${Listen} url=${s.spotify} title=${s.title} plain=${!!s.preview}>${s.world === 'earth' && engine.feat.light && html`<button type="button" class="more" aria-pressed=${!!mine} onClick=${light}><span>${mine ? 'Your light is on' : 'Leave your light'}</span></button>`}${engine.feat.poster && html`<button type="button" class="more" onClick=${() => print(i)}><span>Save poster</span></button>`}<//>
         ${D.sampleNote && html`<p class="note">${D.sampleNote}</p>`}</section>`)}
       <section class="end" style=${{ visibility: 'hidden' }}><h2>Music unites.</h2><p>Choose a cover to travel back to its world</p><${Listen} url=${D.spotify} title=${D.artist} />

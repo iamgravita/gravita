@@ -204,14 +204,27 @@ void main(){vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(aP,1.);float s=s
   p.xy+=q*vec2(1./uAsp,1.)*p.w;gl_Position=vec4(p.xy,p.w*.99995,p.w);vUv=(aC.xy+(position.xy+.5)*vec2(1.,2.)*aC.z);vA=aK.z*uO;gl_Position.z=gl_Position.w*.99999;}`;
 export const FIELD_FS = /* glsl */`uniform sampler2D uMap;varying vec2 vUv;varying float vA;void main(){gl_FragColor=vec4(texture2D(uMap,vUv).rgb*vA*1.25,1.);}`;
 // Satellites: brushed metal, gold foil and solar cells, sunlit from the horizon with blue light from the Earth below
-export const SAT_FS = /* glsl */`varying vec3 vN,vW,vO;varying vec2 vUv;uniform vec3 uL,uE;uniform float uK;
-float ln(float x,float w){float f=fwidth(x);float d=abs(fract(x-.5)-.5);return (1.-smoothstep(w,w+max(f,.002),d))*smoothstep(.55,.18,f);}
-void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW);if(dot(N,V)<0.)N=-N;float nl=max(0.,dot(N,uL)),e=max(0.,dot(N,uE))*.5+.5;vec3 R=reflect(-V,N);float s=max(0.,dot(R,uL));float fr=pow(1.-max(0.,dot(N,V)),4.);
-  vec3 a;float sp;if(uK>1.5){a=vec3(.60,.62,.66);float g=max(ln(vUv.x*3.,.03),ln(vUv.y*4.,.03));a*=1.-g*.45;sp=pow(s,40.)*.8+smoothstep(.2,1.,vUv.x*.5+vUv.y*.5)*.20;a*=.62;}
-  else if(uK>.5){vec2 c=vUv*vec2(14.,7.);a=mix(vec3(.016,.026,.075),vec3(.03,.05,.13),step(.5,fract(floor(c.x)*.5+floor(c.y)*.25)));float g=max(ln(c.x,.045),ln(c.y,.045));float b=max(ln(vUv.x*3.5,.012),0.);a=mix(a,vec3(.34,.36,.42),g*.55);a=mix(a,vec3(.55),b*.5);
-    float ed=max(step(.985,abs(vUv.x*2.-1.)),step(.97,abs(vUv.y*2.-1.)));a=mix(a,vec3(.6),ed);float gl=vUv.x*.62+vUv.y*.38;sp=pow(s,26.)*1.1+exp(-pow((gl-.74)/.13,2.))*.20+smoothstep(.1,1.,gl)*.05;a*=.55;}
-  else{a=mix(vec3(.30,.30,.33),vec3(.85,.50,.16),step(.5,abs(N.z))*.85);sp=pow(s,22.)*.7+pow(fr,.5)*.25;}
-  vec3 c=a*(vec3(1.,.93,.84)*nl*1.25+vec3(.10,.17,.32)*e*.55+.015)+vec3(1.,.80,.56)*sp+vec3(.12,.24,.52)*fr*.35;gl_FragColor=vec4(min(c,vec3(1.6)),1.);}`;
+export const SAT_VS = /* glsl */`attribute float aK;varying vec3 vN,vW,vO;varying vec2 vUv;varying float vK;void main(){vUv=uv;vO=position;vK=aK;vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
+export const SAT_FS = /* glsl */`varying vec3 vN,vW,vO;varying vec2 vUv;varying float vK;uniform vec3 uL,uE;uniform float uDim;uniform sampler2D uNM;
+float ln(float x,float w){float f=fwidth(x);float d=abs(fract(x-.5)-.5);return (1.-smoothstep(w,w+max(f,.002),d))*smoothstep(.60,.16,f);}
+// what a mirror up there would see: the bright planet below, a thin blue edge, black space above
+vec3 env(vec3 r){float d=dot(r,-uE);return mix(vec3(.17,.25,.36),vec3(.42,.58,.80),smoothstep(-.35,.08,d))*smoothstep(.22,.02,d)*(.35+.65*uDim)+vec3(.004,.006,.010);}
+float ggx(float h,float a){float d=h*h*(a*a-1.)+1.;return a*a/(3.1416*d*d);}
+void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW);if(dot(N,V)<0.)N=-N;vec3 a,F;float ro;float k=floor(vK+.5);vec2 s=vO.xz;
+  if(k==1.){  // solar cells: dark blue silicon under glass, silver fingers, the seams between cells
+    vec2 c=vec2(vO.x*2.6,vO.z*4.4),id=floor(c);float v=fract(sin(dot(id,vec2(12.98,78.23)))*43758.5);
+    a=mix(vec3(.007,.011,.034),vec3(.013,.021,.060),v);float g=max(ln(c.x,.030),ln(c.y,.030)),b=max(ln(c.x*3.,.03),0.)*.35;a=mix(a,vec3(.20,.21,.25),g*.42);a=mix(a,vec3(.10,.11,.15),b*(1.-g));
+    F=vec3(.045);ro=.13+.05*v;N=normalize(N+vec3(v-.5,0.,fract(v*7.)-.5)*.018);}
+  else if(k==2.){a=vec3(.56,.57,.59);float g=max(ln(vUv.x*8.,.05),ln(vUv.y*8.,.05)),e=max(step(.96,abs(vUv.x*2.-1.)),step(.96,abs(vUv.y*2.-1.)));a*=1.-g*.16;a=mix(a,vec3(.20,.21,.22),e);F=vec3(.05);ro=.42;}
+  else if(k==3.){vec4 q=texture2D(uNM,s*.33+vO.y),w=texture2D(uNM,s*1.1+.4);a=vec3(.40,.31,.17);F=vec3(.92,.70,.38);ro=.24;N=normalize(N+vec3(q.r-.5,(w.b-.5)*.6,q.g-.5)*1.5+vec3(w.a-.5,0.,w.r-.5)*.8);}
+  else if(k==4.){a=vec3(.006);F=vec3(.09);ro=.05;}
+  else{vec4 q=texture2D(uNM,s*.21);a=vec3(.36,.37,.39)*(.86+.28*q.a);float g=max(ln(s.x*1.6,.012),ln(s.y*1.3,.012));a*=1.-g*.5;F=vec3(.50,.51,.53);ro=.34+.12*q.r;}
+  float nl=max(0.,dot(N,uL)),nv=max(.02,dot(N,V));vec3 H=normalize(uL+V),R=reflect(-V,N);vec3 f=F+(1.-F)*pow(1.-nv,5.),fs=F+(1.-F)*pow(1.-max(0.,dot(H,V)),5.);
+  vec3 sun=vec3(1.,.965,.91)*3.1*uDim,below=vec3(.20,.30,.44)*max(0.,dot(N,uE)*.5+.5)*(.25+.75*uDim);
+  vec3 c=a*(sun*nl*.40+below*.75)+fs*min(4.,ggx(max(0.,dot(N,H)),ro))*nl*sun*.16+f*env(R)*(k==1.?1.35:1.)*(1.-ro*.6);
+  // moonlight and the glow of the horizon keep an edge on them in the dark
+  c+=(a*.55+F*.10)*vec3(.30,.38,.52)*(.35+.65*max(0.,dot(N,normalize(vec3(-.4,.8,.45)))))*(1.-uDim)*.50+vec3(.16,.26,.48)*pow(1.-nv,3.)*.30;
+  gl_FragColor=vec4(min(c,vec3(3.)),1.);}`;
 
 // The Earth now: NASA's cloud-free daytime map where the sun is up, measured city lights where it is not
 export const EARTH_FS = /* glsl */`varying vec3 vN,vW,vO;uniform sampler2D uDay,uDayR,uNig,uNigR,uCl;uniform vec3 uL;uniform mat3 uG;uniform float uT,uBeat,uLon,uHas,uNear,uMus;uniform vec4 uMine;uniform vec2 uRes;uniform vec4 uText;${TRI}
@@ -222,8 +235,8 @@ void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW),g=uG*N;float lat
   float mu=max(0.,dot(N,V)),nl=dot(N,uL),day=smoothstep(-.09,.16,nl),sun=max(0.,nl);
   float sea=smoothstep(.0,.04,d.b-max(d.r,d.g)*1.15)*(1.-smoothstep(.25,.6,d.r));
   vec3 Lg=uG*uL;float drift=uT*.0000035;vec3 g2=normalize(g+Lg*.0035);vec2 b2=vec2((atan(g2.y*cos(uLon)-g2.x*sin(uLon),g2.x*cos(uLon)+g2.y*sin(uLon))*57.29578+uLon*57.29578)/360.+.5,asin(clamp(g2.z,-1.,1.))/3.14159265+.5);
-  float polar=smoothstep(82.,66.,abs(lat)),c0=texture2D(uCl,b+vec2(drift,0.)).r*polar,c1=texture2D(uCl,b2+vec2(drift,0.)).r*polar,fz=tri(g,26.).a*.6+tri(g+.3,61.).a*.4;
-  float cl=clamp(c0+(fz-.5)*1.5*c0*(1.-c0),0.,1.);cl=smoothstep(.03,.92,cl);float shade=1.-.55*smoothstep(.05,.8,c1)*(1.-cl),relief=clamp(1.+(c0-c1)*1.5,.55,1.45);
+  float polar=smoothstep(82.,66.,abs(lat)),c0=texture2D(uCl,b+vec2(drift,0.)).r*polar,c1=texture2D(uCl,b2+vec2(drift,0.)).r*polar,fz=tri(g*vec3(1.,1.,1.5),7.).b*.30+tri(g+.1,19.).b*.32+tri(g+.3,47.).b*.23+tri(g+.7,117.).a*.15;
+  float cl=clamp(c0+(fz-.55)*4.2*c0*(1.05-c0),0.,1.);cl=smoothstep(.05,.90,cl);float shade=1.-.55*smoothstep(.05,.8,c1)*(1.-cl),relief=clamp(1.+(c0-c1)*1.5,.55,1.45);
   d=mix(d,vec3(dot(d,vec3(.3,.5,.2))),-.10);d=mix(d,d*.55+vec3(.004,.016,.040),sea*.5);
   vec3 warm=mix(vec3(1.,.50,.24),vec3(1.,.97,.92),smoothstep(0.,.32,nl));vec3 lit=mix(d*2.05*shade,vec3(.86,.89,.93)*relief,cl*.94)*warm*(.10+1.05*pow(sun,.72))*day;
   float sp=pow(max(0.,dot(reflect(-V,N),uL)),42.)*sea*(1.-cl);float gl=pow(max(0.,dot(reflect(-V,N),uL)),9.)*sea*(1.-cl);lit+=vec3(1.,.90,.74)*(sp*.34+gl*.045)*day*shade;

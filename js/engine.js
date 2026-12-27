@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as G from './shaders.js';
 import { SKIES, PASSING } from './skies.js';
 import { place, sunAt } from './earth.js';
+import { liveClouds, hereNow } from './weather.js';
 import { PULSE, SCORE, STYLE } from './score.js';
 const { gsap, ScrollTrigger } = window;
 const V3 = THREE.Vector3, C = h => new THREE.Color(h);
@@ -128,8 +129,14 @@ export class Engine {
       E.lon.value = (first * 45 + 90 - 180) * Math.PI / 180;
       const [d, n] = await Promise.all(['day', 'night'].map(img)); E.day.value = await tex(d); E.night.value = await tex(n, true);
       for (const [k, to] of [['day', 'dayR'], ['night', 'nightR']]) { const s = await Promise.all([0, 1, 2, 3].map(i => img(k + ((first + i) % 8 + 8) % 8))), c = document.createElement('canvas'); c.width = 3840; c.height = s[0].naturalHeight; const x = c.getContext('2d'); for (let i = 0; i < 4; i++) { await this.calmly(s[i]); x.drawImage(s[i], i * 960, 0); } const t = await tex(c, k === 'night'); t.wrapS = THREE.ClampToEdgeWrapping; E[to].value = t; }
-      E.has.value = 1; E.cl.value = await tex(await img(this.mobile ? 'clouds-m' : 'clouds'), true);
+      E.has.value = 1; const own = await img(this.mobile ? 'clouds-m' : 'clouds'); E.cl.value = await tex(own, true); if (!this.still || window.__wx) this.weatherNow(own, tex);
     } catch (e) { console.warn('Earth images', e); }
+  }
+  // real clouds of this hour, and the weather in the visitor's nearest big city; asked again every half hour
+  async weatherNow(own, tex) {
+    const E = this.earthMaps, w = this.wx ||= {}; clearTimeout(this.wxT); this.wxT = setTimeout(() => document.hidden ? 0 : this.weatherNow(own, tex), 18e5);
+    await Promise.allSettled([liveClouds(this.mobile ? 2048 : 3072, own).then(async c => { const t = await tex(c, true), old = E.cl.value; E.cl.value = t; if (w.live) old.dispose(); w.live = true; }), hereNow().then(h => { if (h) w.here = h; })]);
+    this.on.weather?.(w); if (this.tall && w.here && !w.fit && !this.still) { w.fit = true; const go = () => this.held || this.trip || this.warping ? setTimeout(go, 400) : this.resize(); setTimeout(go, 80); }
   }
   // place, turn and light the globe: far away it is the whole planet, up close it is your region from orbit
   orbit(d, cam) {
@@ -152,18 +159,28 @@ export class Engine {
 
   // satellites in low Earth orbit: a few close by, and a train of them following one another above the horizon
   leo(z, put) {
-    const g = new THREE.Group(), L = new V3(.45, .72, -.52).normalize(), E = new V3(0, -.9, -.45).normalize(), two = { side: THREE.DoubleSide };
-    const body = this.mat(G.MESH_VS, G.SAT_FS, { uL: L, uE: E, uK: 0 }, two), cell = this.mat(G.MESH_VS, G.SAT_FS, { uL: L, uE: E, uK: 1 }, two), dish = this.mat(G.MESH_VS, G.SAT_FS, { uL: L, uE: E, uK: 2 }, two);
-    const box = (a, b, c) => new THREE.BoxGeometry(a, b, c), wing = box(5.6, .035, 2.7), bus = box(2.5, .28, 3.6), tile = box(.98, .05, 1.5), arm = new THREE.CylinderGeometry(.045, .045, 1, 8), can = new THREE.CylinderGeometry(.2, .26, .42, 20), whip = new THREE.CylinderGeometry(.018, .018, 1.1, 6);
-    const craft = full => {
-      const c = new THREE.Group(), A = (geo, m, x, y, w, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, w); o.rotation.z = rz; c.add(o); };
-      A(bus, body, 0, 0, 0); for (const f of [-1, 1]) { A(wing, cell, f * 4.75, .1, 0); A(arm, body, f * 1.6, .1, 0, Math.PI / 2); }
-      if (full) { for (const a of [-.55, .55]) for (const b of [-.85, .85]) A(tile, dish, a, .165, b); A(can, body, .8, .3, 1.45); A(can, body, -.8, .3, 1.45); A(whip, body, 1.05, .6, -1.6); }
-      return c;
+    const g = new THREE.Group(), two = { side: THREE.DoubleSide }, L = this.satL = new V3(.45, .72, -.52).normalize(), E = new V3(0, -.9, -.45).normalize(), dim = this.satDim = { value: 1 };
+    // one mesh for a whole craft: every part carries what it is made of (0 metal, 1 solar cells, 2 antenna, 3 foil, 4 glass)
+    const build = full => {
+      const P = [], N = [], U = [], K = [], add = (geo, k, x, y, w, rx = 0, ry = 0, rz = 0) => { const m = geo.index ? geo.toNonIndexed() : geo, M = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, w); m.applyMatrix4(M); P.push(...m.attributes.position.array); N.push(...m.attributes.normal.array); U.push(...m.attributes.uv.array); for (let i = 0; i < m.attributes.position.count; i++) K.push(k); };
+      const box = (a, b, c) => new THREE.BoxGeometry(a, b, c), rod = (r, l, n = 10) => new THREE.CylinderGeometry(r, r, l, n);
+      add(box(2.5, .16, 3.5), 0, 0, 0, 0); add(box(2.42, .20, 3.42), 3, 0, -.06, 0);
+      // each wing is a folded blind of narrow panels, never perfectly flat
+      const n = full ? 11 : 4, len = 6.4, q = len / n;
+      for (const f of [-1, 1]) { let y = .12; for (let i = 0; i < n; i++) { const tilt = (i % 2 ? 1 : -1) * (full ? .055 : .03); add(box(q * .955, .022, 2.75), 1, f * (1.95 + q * (i + .5)), y, 0, 0, 0, f * tilt); if (full) add(box(.035, .05, 2.8), 0, f * (1.95 + q * i), y + tilt * q * -.5, 0); } add(rod(.05, .8), 0, f * 1.55, .12, 0, 0, 0, Math.PI / 2); if (full) { add(box(.09, .07, 2.9), 0, f * 1.93, .12, 0); add(box(.06, .06, 2.85), 0, f * (1.97 + len), .12, 0); } }
+      if (full) {
+        for (const a of [-.60, .60]) for (const b of [-1.08, 0, 1.08]) add(box(1.08, .05, .98), 2, a, .105, b);           // flat antennas
+        for (const [a, b] of [[-1.02, 1.62], [1.02, 1.62], [0, -1.62]]) { add(rod(.13, .16, 18), 0, a, .17, b); add(new THREE.SphereGeometry(.115, 18, 12), 4, a, .27, b); }  // laser links
+        add(rod(.07, .42, 14), 0, -.95, .26, -1.55, .5, 0, .25); add(rod(.07, .42, 14), 0, .95, .26, -1.55, .5, 0, -.25);    // star trackers
+        add(new THREE.CylinderGeometry(.09, .17, .24, 20, 1, true), 0, 0, -.02, 1.87, Math.PI / 2);                           // thruster
+        add(rod(.012, 1.3, 6), 0, 1.15, .62, 1.2, .12, 0, .1);
+      }
+      const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); o.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); o.setAttribute('aK', new THREE.Float32BufferAttribute(K, 1)); return o;
     };
+    const skin = this.mat(G.SAT_VS, G.SAT_FS, { uL: L, uE: E, uDim: dim }, two), A = build(true), B = build(false);
     this.sats = [];
     //        depth  height on screen (wide, tall)  scale  start  speed  slope
-    const one = (d, hw, ht, q, at, sp, sl, full, turn) => { const o = craft(full); o.scale.setScalar(q); o.rotation.set(...turn); g.add(o); this.sats.push({ o, d, hw, ht, at, sp, sl }); };
+    const one = (d, hw, ht, q, at, sp, sl, full, turn) => { const o = new THREE.Mesh(full ? A : B, skin); o.scale.setScalar(q); o.rotation.set(...turn); g.add(o); this.sats.push({ o, d, hw, ht, at, sp, sl }); };
     one(62, .285, .088, .92, .24, .0060, .035, true, [.72, .42, .10]); one(118, .200, .118, .92, .60, .0046, .035, true, [.66, .36, .08]); one(190, .150, .138, .95, .86, .0038, .035, true, [.62, .34, .08]);
     for (let k = 0; k < 11; k++) one(330, .098, .050, .62, .10 + k * .034, .0034, .030, false, [.60, .30, .06]);
     const it = put(g, 0, 0, z, 760); it.back = 420;
@@ -301,6 +318,7 @@ export class Engine {
     // satellites hold their orbits, all drifting the same way along the curve of the Earth
     if (this.sats) { const wide = this.w / this.h, hf = Math.tan(this.fov0 * Math.PI / 360) * wide * 1.22, tt = this.calm ? 0 : t; for (const q of this.sats) { const x = ((q.at + tt * q.sp) % 1 * 2 - 1) * hf; q.o.visible = q.d - 11 - this.rise > 4; if (q.d === 330) q.o.scale.setScalar(this.tall ? .30 : .62); q.o.position.set(x * q.d, (-(this.tall ? q.ht : q.hw) + x * q.sl - x * x * .10) * q.d, -q.d + 11 + this.rise + (S.away > 0 ? Math.min(0, S.z - this.earth.z - 9) : 0)); } }
     if (this.earth?.g.visible) this.orbit(S.z - this.earth.z, cam);
+    if (this.earth?.g.visible && this.satL) { const l = this.earth.L, up = l.y * .55 - l.z * .1 + .06, k = ss(-.30, .02, up); this.satDim.value = .20 + .80 * k; this.satL.set(.45, .72, -.52).normalize().lerp(l, .85 * k).normalize(); }
     // artwork
     const L = this.lay; let act = -1; { const i = this.near.indexOf(Math.max(...this.near)); this.uText.value.x = this.tall ? .5 : .5 - this.worlds[i].side * .21; }
     this.worlds.forEach((W, i) => {

@@ -1,4 +1,0 @@
-<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><body style="background:#123;color:#fff;font:16px sans-serif"><pre id="o">…</pre><script type="module">
-import { liveClouds, hereNow } from './js/weather.js';const o=document.getElementById('o'),say=t=>o.textContent+='\n'+t;
-const t0=performance.now();try{const c=await liveClouds(2048);say('clouds ok '+Math.round(performance.now()-t0)+' ms, NY '+c.over([40.71,-74.01]).toFixed(2));c.style.width='1000px';document.body.append(c)}catch(e){say('clouds '+e)}
-try{say(JSON.stringify(await hereNow([40.71,-74.01])))}catch(e){say('nws '+e)}say('done');</script>

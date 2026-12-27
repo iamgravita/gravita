@@ -100,3 +100,5 @@ header .home{width:136px}nav{gap:22px}header .vol,header .vol.in{display:none}.s
 @media(max-width:400px) and (max-aspect-ratio:1/1){.panel .links.plain{gap:0 14px;flex-wrap:nowrap;white-space:nowrap}.panel .links a,.panel .more{font-size:15px}}
 @media(max-width:350px) and (max-aspect-ratio:1/1){.panel .links.plain{flex-wrap:wrap}.panel .links.plain>*{flex:none}}
 @media(max-aspect-ratio:1/1) and (max-height:600px){.end>p{display:none}.end h2{font-size:28px}.end footer{margin-top:0;font-size:14px;gap:0 20px}}
+
+.wx{display:block;margin-top:2px;color:#fff}.panel .place .wx{font-size:inherit}
