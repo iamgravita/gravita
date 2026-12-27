@@ -202,7 +202,7 @@ export class Engine {
     const S7 = x => x * x * x * x * (35 - 84 * x + 70 * x * x - 20 * x * x * x), glide = x => .0042 * x + .9958 * S7(x);
     // the long way to Earth: up to light speed early, back down before the planet fills the sky, then a slow arrival
     const arrive = (() => { const N = 600, a = [0]; for (let i = 0; i < N; i++) { const x = (i + .5) / N, r = 1 - x; a.push(a[i] + .012 + ss(0, .17, x) * (1 - ss(.30, .52, x)) + .30 * ss(.2, .45, x) * r * r * (3 - 2 * r) * 1.6); } return x => { const q = clamp(x) * N, i = Math.min(N - 1, q | 0); return (a[i] + (a[i + 1] - a[i]) * (q - i)) / a[N]; }; })();
-    let t = LEN.dive; this.stops = []; this.legs = []; tl.to(S, { intro: 0, duration: 4 }, t + 3).fromTo(S, { open: 0 }, { open: 1, duration: 74, ease: 'none', immediateRender: false }, t + 7);
+    let t = LEN.dive; this.stops = []; this.legs = []; tl.set(S, { open: 0 }, t - 40).to(S, { intro: 0, duration: 3 }, t - 2).to(S, { open: 1, duration: 80, ease: 'none' }, t);  // the sky is shut long before the dark lifts, so nothing ahead can show early
     for (let i = 0; i < n; i++) {
       const z = this.zs[i + 1], long = LEN.travel * (LONG[this.songs[i].world] ? FARTHER : 1); tl.to(S, { z: z + 13.2, duration: long, ease: this.songs[i].world === 'earth' ? arrive : glide }, t); this.legs.push([t, t + long]); t += long;
       this.stops.push(t + LEN.dwell * .4); tl.to(S, { z: z + 9, duration: LEN.dwell }, t); t += LEN.dwell;
@@ -327,7 +327,7 @@ export class Engine {
     R.setRenderTarget(this.rt); R.clear(); R.render(this.scene, cam);
     let src = this.rt; this.down.forEach((d, i) => { const m = U(this.dm); m.uM.value = src.texture; m.uPx.value.set(1 / src.width, 1 / src.height); m.uTh.value = i ? 0 : .85; this.pass(this.dm, d); src = d; });
     for (let i = this.up.length - 1; i >= 0; i--) { const a = this.up[i], m = U(this.dm); m.uM.value = this.down[i].texture; m.uPx.value.set(0, 0); m.uTh.value = 0; this.pass(this.dm, a); const u = U(this.um); u.uM.value = src.texture; u.uPx.value.set(.5 / src.width, .5 / src.height); u.uK.value = .92; this.pass(this.um, a); src = a; }
-    const F = U(this.fm); F.uM.value = this.rt.texture; F.uG.value = src.texture; F.uWarp.value = ss(.10, 1, speed) * space; { const o = S.fin > 0 || S.intro > .5 ? 1 : S.open; F.uOpen.value.set(o >= 1 ? 9 : .002 + 1.55 * Math.pow(o, 2.1), ss(.42, .97, o)); } F.uFade.value = I.fade; F.uTint.value.copy(this.cur[1]).lerp(WHITE, .45); F.uSharp.value = .45 * space - .12 * hole; F.uBloom.value = hole > .5 ? .095 + bt * .06 : .07 + bt * .02 + mu.kick * mu.w * .05; this.bend(F, mu, gr); this.pass(this.fm, null);
+    const F = U(this.fm); F.uM.value = this.rt.texture; F.uG.value = src.texture; F.uWarp.value = ss(.10, 1, speed) * space; { const o = S.fin > 0 || S.intro >= 1 ? 1 : S.open; F.uOpen.value.set(o >= 1 ? 9 : .013 * Math.exp(4.95 * o), ss(.60, .98, o)); } F.uFade.value = I.fade; F.uTint.value.copy(this.cur[1]).lerp(WHITE, .45); F.uSharp.value = .45 * space - .12 * hole; F.uBloom.value = hole > .5 ? .095 + bt * .06 : .07 + bt * .02 + mu.kick * mu.w * .05; this.bend(F, mu, gr); this.pass(this.fm, null);
     // the artwork goes on last, straight to the screen: no blur, bloom, grain or stars over it
     const sl = this.worlds.filter(W => W.slab.visible).sort((a, b) => a.slab.position.z - b.slab.position.z); sl.forEach((W, i) => { W.slab.children[0].renderOrder = i * 2; W.slab.children[1].renderOrder = i * 2 + 1; }); if (sl.length && I.fade > .5) R.render(this.front, cam);
     this.on.frame?.(this);

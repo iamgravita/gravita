@@ -146,9 +146,11 @@ float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.
 void main(){vec2 u=vUv,as=vec2(uAsp,1.);float dark=1.;vec3 halo=vec3(0.);vec3 lift=vec3(1.);
   // just past the horizon the whole sky is squeezed into one small bright circle; then it opens
   if(uOpen.x<9.){vec2 d=(vUv-.5)*as;float r=length(d)+1e-5,s=r/uOpen.x,px=1.5/float(textureSize(uM,0).y)/uOpen.x,k=1.-uOpen.y;
-    float rs=mix(r,.47*min(1.,uAsp)*(s*.72+.28*s*s*s*s*s),k);u=.5+d/r*rs/as;dark*=1.-smoothstep(1.-px-.004,1.+px,s);
+    // light that went once more around the hole: the same sky again, turned inside out, as a thin fainter ring
+    float ec=0.;if(s>1.01&&s<1.10){float x=(s-1.052)/.020;ec=smoothstep(1.,.3,abs(x))*.34*k;if(ec>0.){r*=1.;s=mix(.98,.25,x*.5+.5);d=-d;}}
+    float rs=mix(r,.47*min(1.,uAsp)*(s*.72+.28*s*s*s*s*s),k);u=.5+d/r*rs/as;float s0=length(d)/uOpen.x;dark*=max(1.-smoothstep(1.-px-.004,1.+px,s0),ec);s=s0;
     float e=smoothstep(.55,1.,s);lift=mix(vec3(1.),vec3(1.15,1.45,2.1)*(1.+1.6*e*e),k);
-    float o=max(0.,s-1.),q=(s-.985)/(.006+px);halo+=k*(vec3(.80,.90,1.)*exp(-q*q)*.11+vec3(.34,.50,1.)*exp(-o*uOpen.x*34.)*step(1.,s)*.045);}
+    float o=max(0.,s-1.),q=(s-.985)/(.006+px);halo+=k*(vec3(.80,.90,1.)*exp(-q*q)*.11+vec3(.34,.50,1.)*exp(-o*uOpen.x*34.)*step(1.,s)*.045);float up=smoothstep(.0128,.026,uOpen.x);dark*=up;halo*=up;}  // it comes up out of the dark, a point at first
   for(int i=0;i<2;i++){vec4 m=uMass[i];if(m.z>.0005){vec2 d=(vUv-m.xy)*as;float r=length(d)+1e-5,E=m.z,x=r/E,f=E*E/(r*r+E*E*.012)*exp(-x*x*.035);float tw=.55*exp(-x*.9);
       vec2 s=d*(1.-f);s=mat2(cos(tw),sin(tw),-sin(tw),cos(tw))*s;u+=(s-d)/as;
       if(m.w>.001){float R=E*.50,px=1.5/float(textureSize(uM,0).y);dark*=1.-m.w*(1.-smoothstep(R-px*2.,R+px*2.+E*.05,r));float g=abs(r-R*1.10),up=.40+.75*smoothstep(-R,R,d.y-d.x*.354),sd=mix(.55,1.5,smoothstep(R,-R,d.x));vec3 warm=vec3(1.,.80,.58);
