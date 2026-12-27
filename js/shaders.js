@@ -59,11 +59,13 @@ void main(){vUv=uv;vO=normal;vN=normalize(mat3(modelMatrix)*normal);vec4 w=model
     float k=mix(1.,.05,q*q),an=q*q*q*2.2;d=mat2(cos(an),sin(an),-sin(an),cos(an))*d*k;d+=vec2(sin(uv.y*9.+uT*.8),-1.1-sag)*uSpan*.11*q*(1.-q)*2.;w.xy=uC2.xy+d;vQ=q;}
   if(uHand.w>.001){float D=cameraPosition.z-w.z;vec2 d=w.xy-(cameraPosition.xy+uHand.xy*D);float r=length(d)/(uHand.z*D),f=uHand.w*exp(-r*r*.55),an=f*.9;d=mat2(cos(an),sin(an),-sin(an),cos(an))*d*(1.-.82*f);w.xy=cameraPosition.xy+uHand.xy*D+d;vQ=max(vQ,smoothstep(.55,1.05,f)*.55);}
   vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
-export const ART_FS = /* glsl */`uniform vec4 uHand;varying float vQ;varying vec2 vUv;varying vec3 vN,vW,vO;uniform sampler2D uMap;uniform vec3 uB,uC;uniform float uO,uBeat,uHas,uBack;uniform vec2 uPt;uniform vec3 uGlobe;uniform vec2 uPulse;
+export const ART_FS = /* glsl */`uniform vec4 uHand;varying float vQ;varying vec2 vUv;varying vec3 vN,vW,vO;uniform sampler2D uMap;uniform vec3 uB,uC;uniform float uO,uBeat,uHas,uBack;uniform vec2 uPt;uniform vec3 uGlobe,uScr;uniform vec2 uPulse;uniform vec4 uWave[6];
 const float M=1.02;  // the plane is slightly larger than the picture, leaving room for a smooth edge
 void main(){vec2 q=(vUv-.5)*M,w=max(fwidth(q),vec2(1e-5)),e=.5-abs(q);vec2 aa=clamp(e/w+.5,0.,1.);float a=aa.x*aa.y;if(a<=0.)discard;vec3 c;float pr=length(q)+1e-5,pw=.05+uPulse.x*.10,pk=(pr-uPulse.x)/pw,pb=exp(-pk*pk)*uPulse.y;vec2 qp=q-q/pr*pb*pk*.035*smoothstep(0.,.05,pr);
+  float wl=0.;for(int i=1;i<6;i++){vec4 g=uWave[i];if(g.w>.002){vec2 d=(gl_FragCoord.xy/uScr.xy-g.xy)*vec2(uScr.x/uScr.y,1.);float r=length(d)+1e-5,w=.045+g.z*.10,k=(r-g.z)/w,b=exp(-k*k),pol=1.+.55*cos(2.*atan(d.y,d.x)+g.z*5.+float(i)*1.9),x=(r-g.z)/(.0035+g.z*.006);qp-=d/r*b*k*g.w*.031*pol/uScr.z;wl+=exp(-x*x)*g.w*pol;}}  // the visitor's waves cross the artwork too
+ 
   if(uBack>.5)c=mix(uB,uC,.4)*.30;
-  else{c=mix(uB*.15,texture2D(uMap,clamp(qp+.5,.0005,.9995),-.4).rgb,uHas);{float x=(pr-uPulse.x)/(.007+uPulse.x*.007),tr=pr<uPulse.x?exp((pr-uPulse.x)*8.):0.;c+=((uC*.55+.45)*exp(-x*x)*.62+uC*tr*(.04+.5*dot(c,vec3(.3,.5,.2))))*uPulse.y;}float ed=min(e.x/w.x,e.y/w.y);c+=uC*(1.-smoothstep(.5,1.8,ed))*.28*(1.-smoothstep(0.,.25,vQ));c*=1.+uBeat*.12;float h=smoothstep(.05,.8,vQ),l=max(c.r,max(c.g,c.b));float g=pow(l,.45);c=mix(c*(1.+2.5*h),mix(vec3(.34,.135,.036),vec3(1.,.84,.58),smoothstep(.06,.62,g+.10*sin(vUv.x*23.+vUv.y*9.)))+c*1.2,h*.9);a*=mix(1.,.62+.38*smoothstep(.05,.5,g),h);}  // heated as it falls
+  else{c=mix(uB*.15,texture2D(uMap,clamp(qp+.5,.0005,.9995),-.4).rgb,uHas);{float x=(pr-uPulse.x)/(.007+uPulse.x*.007),tr=pr<uPulse.x?exp((pr-uPulse.x)*8.):0.;c+=(uC*.5+.5)*wl*.36;c+=((uC*.55+.45)*exp(-x*x)*.62+uC*tr*(.04+.5*dot(c,vec3(.3,.5,.2))))*uPulse.y;}float ed=min(e.x/w.x,e.y/w.y);c+=uC*(1.-smoothstep(.5,1.8,ed))*.28*(1.-smoothstep(0.,.25,vQ));c*=1.+uBeat*.12;float h=smoothstep(.05,.8,vQ),l=max(c.r,max(c.g,c.b));float g=pow(l,.45);c=mix(c*(1.+2.5*h),mix(vec3(.34,.135,.036),vec3(1.,.84,.58),smoothstep(.06,.62,g+.10*sin(vUv.x*23.+vUv.y*9.)))+c*1.2,h*.9);a*=mix(1.,.62+.38*smoothstep(.05,.5,g),h);}  // heated as it falls
   if(uHand.w>.001){float D=cameraPosition.z-vW.z,r=length(vW.xy-(cameraPosition.xy+uHand.xy*D))/(uHand.z*D);a*=mix(1.,smoothstep(.55,1.75,r),min(1.,uHand.w*1.3));}
   c=clamp(c,0.,1.);c=mix(12.92*c,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));gl_FragColor=vec4(c,a*min(1.,uO*mix(1.,1.4,smoothstep(0.,.35,vQ))*(uGlobe.z>0.?mix(1.,1./.70,(1.-smoothstep(0.,.35,vQ))*smoothstep(.004,-.012,length(q-uGlobe.xy)-uGlobe.z)):1.))*(1.-smoothstep(.9,1.,vQ)));}`;
 // Black hole: light paths are integrated around a Schwarzschild mass, so the
@@ -132,7 +134,7 @@ void main(){vec2 o=uPx;vec3 c=texture2D(uM,vUv+vec2(-2.*o.x,0)).rgb+texture2D(uM
 
 // Final image: passing masses bend the frame, speed smears it, music ripples it.
 export const FINAL_FS = blur => /* glsl */`precision highp float;varying vec2 vUv;uniform sampler2D uM,uG;uniform vec2 uVan;
-uniform float uAsp,uWarp,uT,uFade,uBloom,uSharp;uniform vec3 uTint;uniform vec4 uMass[2],uRing[2];uniform vec4 uTime;uniform vec2 uOpen;
+uniform float uAsp,uWarp,uT,uFade,uBloom,uSharp;uniform vec3 uTint;uniform vec4 uMass[2],uRing[6];uniform vec4 uTime;uniform vec2 uOpen;
 // the disc of the visitor's own black hole: thin, tilted, brighter on the side that turns towards us
 uniform sampler2D uNM;
 vec4 disc(vec2 p,float T){float a=-.34;p=mat2(cos(a),sin(a),-sin(a),cos(a))*p;vec2 q=vec2(p.x,p.y/.15);float r=length(q),an=atan(q.y,q.x)/6.2831853,t=(r-.70)/2.1;vec4 o=vec4(0.);
@@ -156,7 +158,11 @@ void main(){vec2 u=vUv,as=vec2(uAsp,1.);float dark=1.;vec3 halo=vec3(0.);vec3 li
       if(m.w>.001){float R=E*.50,px=1.5/float(textureSize(uM,0).y);dark*=1.-m.w*(1.-smoothstep(R-px*2.,R+px*2.+E*.05,r));float g=abs(r-R*1.10),up=.40+.75*smoothstep(-R,R,d.y-d.x*.354),sd=mix(.55,1.5,smoothstep(R,-R,d.x));vec3 warm=vec3(1.,.80,.58);
         halo+=m.w*(vec3(1.,.95,.90)*(1.-smoothstep(px*.6,px*2.4,g))*.9+warm*up*sd*(smoothstep(R*.99,R*1.06,r)*exp(-(r-R)/E*8.5)*.85+exp(-g/E*3.2)*.055));
         vec4 k=disc(d/E,uTime.w)*m.w;float fr=smoothstep(.015,-.015,(d.y-d.x*.354)/E);float vis=mix(smoothstep(R*.98,R*1.03,r),1.,fr);dark*=1.-k.a*vis;halo=halo*(1.-k.a*vis)+k.rgb*vis;}}
-    vec4 q=uRing[i];if(q.w>.002){vec2 d=(vUv-q.xy)*as;float r=length(d)+1e-5,w=.045+q.z*.10,k=(r-q.z)/w,b=exp(-k*k);u-=d/r/as*b*k*q.w*.055;float x=(r-q.z)/(.0035+q.z*.006),tr=r<q.z?exp((r-q.z)*13.):0.;halo+=(mix(uTint,vec3(1.),.45)*exp(-x*x)*.62+uTint*tr*.055)*q.w;}}
+  }
+  for(int i=0;i<6;i++){vec4 q=uRing[i];if(q.w>.002){vec2 d=(vUv-q.xy)*as;float r=length(d)+1e-5,w=.045+q.z*.10,k=(r-q.z)/w,b=exp(-k*k);
+    // a gravitational wave squeezes one way while it stretches the other
+    float pol=i>0?1.+.55*cos(2.*atan(d.y,d.x)+q.z*5.+float(i)*1.9):1.;u-=d/r/as*b*k*q.w*.055*pol;
+    float x=(r-q.z)/(.0035+q.z*.006),tr=r<q.z?exp((r-q.z)*13.):0.;halo+=(mix(uTint,vec3(1.),.45)*exp(-x*x)*(i>0?.40*pol:.62)+uTint*tr*(i>0?0.:.055))*q.w;}}
   u=clamp(u,.001,.999);vec2 v=u-uVan;float ed=dot(v,v);vec3 c;float w=uWarp;
   if(w>.004){float j=h(gl_FragCoord.xy);c=vec3(0.);float tot=0.;
     for(int i=0;i<${blur};i++){float t=(float(i)+j)/${blur}.;float k=1.-w*t*.045*smoothstep(.0,.35,ed);

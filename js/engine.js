@@ -36,7 +36,7 @@ export class Engine {
     this.scene = new THREE.Scene(); this.front = new THREE.Scene(); this.uPt = { value: new THREE.Vector2() }; this.cam = new THREE.PerspectiveCamera(50, 1, .1, 9000);
     this.ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quad.frustumCulled = false;
-    this.clock = () => Date.now(); this.zs = [0]; for (const q of [...this.songs, {}]) this.zs.push(this.zs.at(-1) - LEG * (q.world ? LONG[q.world] || 1 : .2)); this.spin = { value: 0 }; this.beat = { value: 0 }; this.tick = { value: 0 }; this.mus = { value: 1 }; this.hand = { value: new THREE.Vector4() }; this.mine = { value: new THREE.Vector4(0, 0, 1, 0) }; this.song = { e: .6, ten: 0, kick: 0, since: 99, w: 0, st: STYLE.origin }; this.g = { x: .5, y: .5, m: 0, on: false, vel: 0 }; this.rings = [{ x: .5, y: .5, t: 99, k: 0 }, { x: .5, y: .5, t: 99, k: 0 }];
+    this.clock = () => Date.now(); this.zs = [0]; for (const q of [...this.songs, {}]) this.zs.push(this.zs.at(-1) - LEG * (q.world ? LONG[q.world] || 1 : .2)); this.spin = { value: 0 }; this.beat = { value: 0 }; this.tick = { value: 0 }; this.mus = { value: 1 }; this.hand = { value: new THREE.Vector4() }; this.mine = { value: new THREE.Vector4(0, 0, 1, 0) }; this.song = { e: .6, ten: 0, kick: 0, since: 99, w: 0, st: STYLE.origin }; this.g = { x: .5, y: .5, m: 0, on: false, vel: 0 }; this.rings = Array.from({ length: 6 }, () => ({ x: .5, y: .5, t: 99, k: 0, a: 0 })); this.waves = { value: this.rings.map(() => new THREE.Vector4()) }; this.scr = { value: new V3(1, 1, 1) };
     let s = 11; this.rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   }
   mat(vs, fs, u = {}, o = {}) {
@@ -185,7 +185,7 @@ export class Engine {
       const m = this.photo(sky, nearU), it = hero(m, q.wide, q.tall, 2150); it.sky = this.shot[sky]; it.back = 380; if (q.tilt) m.rotation.set(q.tilt[0], q.tilt[1] * side, 0);
     }
     // artwork
-    const g = new THREE.Group(), plate = this.plate ||= new THREE.PlaneGeometry(1.02, 1.02, 56, 56), skin = back => new THREE.Mesh(plate, this.mat(G.ART_VS, G.ART_FS, { uBack: back, uMap: this.covers[i], uHas: this.covers[i].value ? 1 : 0, uB: B, uC: D, uPt: this.uPt, uMelt: 0, uSpan: 4, uC2: new V3(), uPulse: new THREE.Vector2(), uGlobe: new V3(...(s.id === 'starlink' ? [-0.0593, -1.0423, 0.9503] : [0, 0, 0])) }, { transparent: true, depthTest: false, depthWrite: false }));
+    const g = new THREE.Group(), plate = this.plate ||= new THREE.PlaneGeometry(1.02, 1.02, 56, 56), skin = back => new THREE.Mesh(plate, this.mat(G.ART_VS, G.ART_FS, { uBack: back, uMap: this.covers[i], uHas: this.covers[i].value ? 1 : 0, uB: B, uC: D, uPt: this.uPt, uMelt: 0, uSpan: 4, uC2: new V3(), uWave: this.waves, uScr: this.scr, uPulse: new THREE.Vector2(), uGlobe: new V3(...(s.id === 'starlink' ? [-0.0593, -1.0423, 0.9503] : [0, 0, 0])) }, { transparent: true, depthTest: false, depthWrite: false }));
     const slab = new THREE.Group(), art = skin(0), edge = skin(1); edge.position.z = -.02; edge.renderOrder = 0; art.renderOrder = 1; art.userData.song = i; edge.material.uniforms.uO = art.material.uniforms.uO; slab.add(edge, art); this.front.add(slab);
     g.position.z = z; this.scene.add(g);
     Object.assign(W, { g, slab, art }); this.worlds.push(W);
@@ -253,7 +253,7 @@ export class Engine {
     for (let i = 1; i <= N; i++) { const a = Math.max(2, W >> i), b = Math.max(2, H >> i); this.down.push(new THREE.WebGLRenderTarget(a, b, o)); if (i < N) this.up.push(new THREE.WebGLRenderTarget(a, b, o)); }
     this.dm ||= new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.DOWN_FS, uniforms: { uM: { value: null }, uPx: { value: new THREE.Vector2() }, uTh: { value: 0 } }, depthTest: false });
     this.um ||= new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.UP_FS, uniforms: { uM: { value: null }, uPx: { value: new THREE.Vector2() }, uK: { value: 1 } }, depthTest: false, blending: THREE.AdditiveBlending, transparent: true });
-    this.fm ||= new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.FINAL_FS(this.mobile ? 8 : 14), depthTest: false, uniforms: { uM: { value: null }, uG: { value: null }, uVan: { value: new THREE.Vector2(.5, .5) }, uAsp: { value: 1 }, uWarp: { value: 0 }, uT: this.tick, uFade: { value: 1 }, uBloom: { value: .5 }, uSharp: { value: .45 }, uTint: { value: C('#ffffff') }, uMass: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uRing: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uTime: { value: new THREE.Vector4() }, uOpen: { value: new THREE.Vector2(9, 1) }, uNM: { value: this.noiseMip } } });
+    this.fm ||= new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.FINAL_FS(this.mobile ? 8 : 14), depthTest: false, uniforms: { uM: { value: null }, uG: { value: null }, uVan: { value: new THREE.Vector2(.5, .5) }, uAsp: { value: 1 }, uWarp: { value: 0 }, uT: this.tick, uFade: { value: 1 }, uBloom: { value: .5 }, uSharp: { value: .45 }, uTint: { value: C('#ffffff') }, uMass: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uRing: this.waves, uTime: { value: new THREE.Vector4() }, uOpen: { value: new THREE.Vector2(9, 1) }, uNM: { value: this.noiseMip } } });
     this.fm.uniforms.uAsp.value = w / h; this.uH.value = H; this.field.material.uniforms.uAsp.value = w / h; this.uText.value.set(...(this.tall ? [.5, .16, .95, .40] : [.5, .5, .34, .42])); this.far.material.uniforms.uPR.value = Math.max(1, pr) * (h > 700 ? 1 : .85); this.warp.material.uniforms.uRes.value.set(W, H);
     // artwork: beside the text on wide screens, above it on tall ones
     const hh = Math.tan(this.fov0 * Math.PI / 360) * 11, hw = hh * w / h;
@@ -345,24 +345,25 @@ export class Engine {
     }
     this.mus.value = clamp(1 + M.w * M.st.light * ((M.e - .62) * (M.e < .62 ? 1.35 : .85) + M.kick * .38 - M.ten * .12), .34, 1.6); if (this.calm) M.kick *= .3; return M;
   }
-  // press and hold: the visitor becomes the mass
+  // press and hold: waves of gravity leave the finger on the beat of the music, stronger the longer you hold
   weight(dt) {
-    const g = this.g, to = g.on ? 1 + Math.min(.35, (g.age += dt) * .05) : 0; if (this.still) return g;
-    if (g.on) { g.vel = 0; g.m += (to - g.m) * (1 - Math.exp(-dt * 1.7)); } else { g.vel += (-g.m * 190 - g.vel * 15) * dt; g.m += g.vel * dt; if (Math.abs(g.m) + Math.abs(g.vel) < .002) g.m = g.vel = 0; }  // let go, and it springs back past rest once
-    if (g.m || g.was) this.sound?.weigh(clamp(g.m)); g.was = g.m !== 0; return g;
+    const g = this.g; if (this.still) return g; const lv = this.sound?.level || 0; g.av = (g.av || 0) + (lv - (g.av || 0)) * (1 - Math.exp(-dt * 3)); g.wait = (g.wait || 0) + dt;
+    if (g.on) { g.age += dt; const hit = lv > g.av + .09 && lv >= (g.lv || 0); if (g.wait > .85 || (g.wait > .36 && hit)) this.wave(.50 + .45 * clamp(g.age / 3)); }
+    g.lv = lv; return g;
   }
+  wave(k) { const g = this.g, i = 1 + (this.nw = ((this.nw ?? -1) + 1) % 5); Object.assign(this.rings[i], { x: g.x, y: g.y, t: 0, k: k * (this.calm ? .4 : 1), a: (this.turn = (this.turn || 0) + 1.1) }); g.wait = 0; try { navigator.vibrate?.(k > 1 ? 18 : 7); } catch {} }
   bend(F, mu, g) {
     const k = this.calm ? .35 : 1, at = this.active >= 0 && this.S.fin === 0, cx = at && !this.tall ? .5 + this.worlds[this.active].side * .215 : .5, cy = at ? (this.tall ? .68 : .51) : .5;  // a build gives the cover weight: space bends around it
     // the pulse leaves from the very centre of the cover on screen, and crosses the artwork first
     { const r = this.rings[0], A = this.active, W = at && this.worlds[A]; if (W) { const P = (this.pv3 ||= new V3()).copy(W.g.position), D = Math.max(1, this.cam.position.z - P.z); P.project(this.cam); r.x = P.x / 2 + .5; r.y = P.y / 2 + .5; r.size = W.g.scale.x / (2 * D * Math.tan(this.cam.fov * Math.PI / 360)); } else { r.x = cx; r.y = cy; }
-      const s = !W || r.t > 3 ? 0 : r.k * Math.exp(-r.t * 1.1) * ss(0, .05, r.t + .02) * k; this.worlds.forEach((w, i) => w.art.material.uniforms.uPulse.value.set((.02 + r.t * .62) / (r.size || 1), i === A ? s : 0)); }
+      const s = !W || r.t > 3 ? 0 : r.k * Math.exp(-r.t * 1.1) * ss(0, .05, r.t + .02) * k; this.scr.value.set(this.canvas.width, this.canvas.height, r.size || 1); this.worlds.forEach((w, i) => w.art.material.uniforms.uPulse.value.set((.02 + r.t * .62) / (r.size || 1), i === A ? s : 0)); }
      const size = (this.phone ? .13 : .16) * (1 + .18 * clamp((g.m - .8) * 2)), well = this.S.fin > 0 ? 0 : mu.w * mu.st.bend * mu.ten * mu.ten * (at ? .26 : .10) * k; F.uMass.value[0].set(g.x, g.y, size * Math.max(0, g.m) * k, ss(.08, .5, g.m)); F.uTime.value.set(this.calm ? 0 : clamp(g.m), this.burst * this.burst * (this.calm ? 0 : 1), 0, this.real); F.uMass.value[1].set(cx, cy, well, 0);
-    this.rings.forEach((q, i) => { q.t += this.still ? 0 : this.dt; const s = q.t > 3 ? 0 : q.k * Math.exp(-q.t * (i ? 1.5 : 1.1)) * ss(0, .08, q.t + .02); F.uRing.value[i].set(q.x, q.y, .02 + q.t * (i ? .85 : .62), s * k); });
+    this.rings.forEach((q, i) => { q.t += this.still ? 0 : this.dt; const s = q.t > 3 ? 0 : q.k * Math.exp(-q.t * (i ? 1.25 : 1.1)) * ss(0, .08, q.t + .02); F.uRing.value[i].set(q.x, q.y, .015 + q.t * (i ? .70 : .62), s * k); });
     const T = Math.tan(this.cam.fov * Math.PI / 360); this.hand.value.set((g.x * 2 - 1) * T * this.w / this.h, (g.y * 2 - 1) * T, size * 2 * T, clamp(g.m, -.18, 1) * k);
   }
-  hold(x, y) { const g = this.g; if (g.on || !this.feat.hold) return; g.on = true; g.age = 0; g.x = x / this.w; g.y = 1 - y / this.h; this.trip?.kill(); this.trip = null; this.felt = true; this.on.hold?.(true); }
+  hold(x, y) { const g = this.g; if (g.on || !this.feat.hold) return; g.on = true; g.age = 0; g.x = x / this.w; g.y = 1 - y / this.h; this.trip?.kill(); this.trip = null; this.felt = true; this.wave(.55); }
   drag(x, y) { this.g.x = x / this.w; this.g.y = 1 - y / this.h; }
-  release() { const g = this.g; if (!g.on) return; g.on = false; const k = clamp(g.m); if (!this.calm) Object.assign(this.rings[1], { x: g.x, y: g.y, t: 0, k: .3 + k * 1.5 }); if (!this.calm) this.burst = k; this.sound?.drop(k); try { navigator.vibrate?.(14); } catch {} this.on.hold?.(false); }
+  release() { const g = this.g; if (!g.on) return; g.on = false; const k = clamp(g.age / 2.5); this.wave(1.05 + .75 * k); this.sound?.drop(.3 + .7 * k); }
   // light the visitor's place on the globe
   shine(v) { const [a, o] = v || [0, 0], R = Math.PI / 180, m = this.mine.value; m.set(Math.cos(a * R) * Math.cos(o * R), Math.cos(a * R) * Math.sin(o * R), Math.sin(a * R), v ? 1 : 0); }
   // one still picture of a world, any size, drawn into a canvas the caller owns

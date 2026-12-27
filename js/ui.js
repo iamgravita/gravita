@@ -56,7 +56,7 @@ export function App({ engine, sound }) {
     const show = (el, o, y = 0) => { const v = o > .015; if (v) { el.style.opacity = o; const g = engine.g, m = g.m; if (m) el.style.transform = `translate3d(${((g.x - .5) * 46 * m).toFixed(2)}px,${(y + (.5 - g.y) * 46 * m).toFixed(2)}px,0)`; else el.style.transform = engine.mobile ? `translate3d(0,${y.toFixed(2)}px,0)` : `translate(0,${Math.round(y)}px)`; } const s = v ? 'visible' : 'hidden'; if (el.style.visibility !== s) el.style.visibility = s; };
     const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     engine.on.frame = e => {
-      const S = e.S, tw = Math.min(1, Math.max(0, e.g.m)); if (tw !== e.tw) { e.tw = tw; document.documentElement.style.setProperty('--tw', tw.toFixed(3)); } show(H, ss(23.5, 26.6, S.d) * S.intro, (27 - S.d) * 22);
+      const S = e.S; show(H, ss(23.5, 26.6, S.d) * S.intro, (27 - S.d) * 22);
       e.worlds.forEach((W, i) => { const s = S.z - W.z; show(panels[i], ss(24, 14.2, s) * ss(6.5, 9, s), (s - 11) * 7 * (s > 14 ? 1 : .35)); });
       { const s = e.near.length ? Math.max(...e.near) : 0; show(hint.current, e.felt || !e.feat.hold ? 0 : ss(0, 1, 1 - S.intro) * ss(.75, .95, S.open) * (1 - S.fin) * ss(.12, .0, s) * (S.away > 0 ? 0 : 1)); }
       show(end, ss(.82, 1, S.fin) * ss(40, 25, S.d)); nav.classList.toggle('in', S.d < 22 || S.z < -10);
@@ -71,7 +71,7 @@ export function App({ engine, sound }) {
     const down = e => { if (e.button || !e.isPrimary || !FREE(e)) return; from = [e.clientX, e.clientY]; clearTimeout(wait); wait = setTimeout(() => { if (from) { engine.hold(...from); getSelection?.()?.removeAllRanges(); } }, 240); };
     const move = e => { if (!from) return; if (engine.g.on) return engine.drag(e.clientX, e.clientY); if (Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 9) { clearTimeout(wait); if (e.pointerType !== 'mouse') from = null; else engine.hold(e.clientX, e.clientY); } };
     const up = () => { clearTimeout(wait); from = null; if (engine.g.on) { engine.release(); let_go = performance.now(); } };
-    const stop = e => { if (engine.g.on || (e.type === 'selectstart' && from) || (e.type === 'dragstart' && from)) e.preventDefault(); }, EV = [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['blur', up], ['contextmenu', stop], ['selectstart', stop], ['dragstart', stop], ['touchmove', stop]];
+    const stop = e => { if (engine.g.on || ((e.type === 'selectstart' || e.type === 'contextmenu') && from) || (e.type === 'dragstart' && from)) e.preventDefault(); }, EV = [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['blur', up], ['contextmenu', stop], ['selectstart', stop], ['dragstart', stop], ['touchmove', stop]];
     for (const [n, f2] of EV) addEventListener(n, f2, n === 'touchmove' ? { passive: false } : undefined);
     const tap = e => { if (performance.now() - let_go < 350 || e.target.closest('a,button,canvas:not(#space),dialog')) return; const i = engine.pick(e); if (i < 0) return; if (engine.S.fin > .5) engine.warpTo(i); else if (D.songs[i].preview) sound.toggle(i); else panels[i].querySelector('.links a').click(); };
     addEventListener('click', tap);
@@ -101,8 +101,7 @@ export function App({ engine, sound }) {
       <section class="end" style=${{ visibility: 'hidden' }}><h2>Music unites.</h2><p>Choose a cover to travel back to its world</p><${Listen} url=${D.spotify} title=${D.artist} />
         <footer><span>© ${new Date().getFullYear()} ${D.artist}™</span>${social.map(s => html`<a key=${s.label} href=${s.url} target="_blank" rel="noopener">${s.label}</a>`)}<button type="button" onClick=${() => { dlg.current.showModal(); dlg.current.querySelector('.photos').scrollIntoView(); }}>Image credits</button><button type="button" onClick=${go(-1)}>Back to the beginning</button></footer></section>
     </main>
-    <i class="bar" aria-hidden="true"></i><i class="bar low" aria-hidden="true"></i>
-    <p class="hint" ref=${hint} style=${{ visibility: 'hidden' }}>Press and hold to bend space</p>
+    <p class="hint" ref=${hint} style=${{ visibility: 'hidden' }}>Press and hold to send a pulse</p>
     <dialog ref=${pd} class="poster" aria-label="Poster" onClose=${closed} onClick=${e => e.target === e.currentTarget && pd.current.close()}><div>
       <button type="button" class="x" aria-label="Close" onClick=${() => pd.current.close()}><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
       ${shot?.url ? html`<img src=${shot.url} alt=${`Poster of ${D.songs[shot.i].title}`} /><p><a class="get" href=${shot.url} download=${shot.file.name}>Save</a>${navigator.canShare?.({ files: [shot.file] }) && html`<button type="button" class="get" onClick=${() => navigator.share({ files: [shot.file], title: 'GRAVITA' }).catch(() => {})}>Share</button>`}</p>${engine.mobile && html`<small>Or press and hold the picture to save it</small>`}` : html`<p>${shot?.bad ? 'The poster could not be made. Please try again.' : 'Making your poster'}</p>`}</div></dialog>
