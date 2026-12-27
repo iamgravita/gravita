@@ -16,7 +16,8 @@ const BASE = ['#080505', '#e0b48c', '#fff1e4'];   // colours outside any song's 
 const LEN = { dive: 125, travel: 150, dwell: 95, leave: 185, end: 150, rest: 40, jump: 100 };  // scroll length, in % of screen height
 
 export class Engine {
-  constructor(canvas, data, sound) {
+  constructor(canvas, data, sound, view) {
+    this.view = view;
     this.canvas = canvas; this.songs = data.songs; this.sound = sound; this.n = data.songs.length;
     this.mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
     this.phone = this.mobile && Math.min(innerWidth, innerHeight) < 600;
@@ -231,7 +232,8 @@ export class Engine {
   }
 
   resize() {
-    const [w, h] = this.force || [this.canvas.clientWidth || innerWidth, this.canvas.clientHeight || innerHeight]; if (!w || !h) return; this.w = w; this.h = h; const pr = this.pr, W = Math.round(w * pr), H = Math.round(h * pr);
+    const V = this.view, [w, h] = this.force || [V?.large.offsetWidth || innerWidth, V?.large.offsetHeight || innerHeight]; if (!w || !h) return; if (!this.force) { this.canvas.style.width = w + 'px'; this.canvas.style.height = h + 'px'; }  // the picture is never stretched: it keeps its own size until it is redrawn
+    this.w = w; this.h = h; const pr = this.pr, W = Math.round(w * pr), H = Math.round(h * pr);
     const cp = this.mobile ? Math.max(pr, this.sharp) : pr, CW = Math.round(w * cp), CH = Math.round(h * cp);
     this.r.setPixelRatio(1); if (this.canvas.width !== CW || this.canvas.height !== CH) this.r.setSize(CW, CH, false); this.cam.aspect = w / h; this.tall = w / h < 1; this.fov0 = this.tall ? 62 : w / h < 1.25 ? 56 : 50;
     this.rt?.dispose(); this.rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: W * H > 5.5e6 || this.mobile ? 2 : 4 });
@@ -245,7 +247,18 @@ export class Engine {
     // artwork: beside the text on wide screens, above it on tall ones
     const hh = Math.tan(this.fov0 * Math.PI / 360) * 11, hw = hh * w / h;
     this.lay = this.tall ? h < 720 ? { s: Math.min(hw * 1.36, hh * .76), x: 0, y: hh * .38 } : { s: Math.min(hw * 1.52, hh * .86), x: 0, y: hh * .36 } : { s: Math.min(hh * 1.24, hw * .80), x: hw * .43, y: hh * .02 };
+    if (this.tall && !this.force) {  // the cover fills the space between the menu and the words, whatever the phone
+      let text = 0; const small = V?.small.offsetHeight || h; for (const q of document.querySelectorAll('.panel h2')) text = Math.max(text, q.parentElement.offsetHeight - q.offsetTop);
+      const top = 66, room = Math.max(90, small - (text || 250) - 22 - top), px = Math.min(w * (w < 600 ? .78 : .70), room, 640); this.lay = { s: px / h * 2 * hh, x: 0, y: hh * (1 - 2 * (top + room / 2) / h) }; }
     for (const W2 of this.worlds) for (const k of W2.heroes) { const p = this.tall ? k.tall : k.wide; k.o.position.set(p[0] * W2.side, p[1], k.z + p[2]); if (p[3]) { k.o.scale.setScalar(p[3]); k.o.rotation.z = p[4]; } }
+  }
+
+  // a finger on the glass, or a page still gliding: not the moment to change size
+  busyHand() { return this.mobile && this.st && (this.held || this.g.on || !!this.trip || this.idle < .25); }
+  fits() { const V = this.view, k = [V.large.offsetWidth, V.large.offsetHeight, V.small.offsetHeight].join(); if (k === this.fitted) return true; this.fitted = k; return false; }
+  refit() {
+    if (!this.st || this.warping) { this.fitted = ''; return; } const p = this.goal; this.phone = this.mobile && Math.min(this.view.large.offsetWidth, this.view.large.offsetHeight) < 600;
+    this.resize(); ScrollTrigger.refresh(); scrollTo(0, p * (this.st.end - this.st.start)); ScrollTrigger.update(); this.goal = this.prog = p; this.pv = 0; this.idle = 9; if (!this.still) { this.tl.progress(p); this.lz = undefined; this.frame(0); }
   }
 
   frame(dt) {
@@ -335,8 +348,8 @@ export class Engine {
     this.rings.forEach((q, i) => { q.t += this.still ? 0 : this.dt; const s = q.t > 3 ? 0 : q.k * Math.exp(-q.t * (i ? 1.5 : 1.1)) * ss(0, .08, q.t + .02); F.uRing.value[i].set(q.x, q.y, .02 + q.t * (i ? .85 : .62), s * k); });
     const T = Math.tan(this.cam.fov * Math.PI / 360); this.hand.value.set((g.x * 2 - 1) * T * this.w / this.h, (g.y * 2 - 1) * T, size * 2 * T, clamp(g.m, -.18, 1) * k);
   }
-  hold(x, y) { const g = this.g; if (g.on || !this.feat.hold) return; g.on = true; g.age = 0; g.x = x / innerWidth; g.y = 1 - y / innerHeight; this.trip?.kill(); this.trip = null; this.felt = true; this.on.hold?.(true); }
-  drag(x, y) { this.g.x = x / innerWidth; this.g.y = 1 - y / innerHeight; }
+  hold(x, y) { const g = this.g; if (g.on || !this.feat.hold) return; g.on = true; g.age = 0; g.x = x / this.w; g.y = 1 - y / this.h; this.trip?.kill(); this.trip = null; this.felt = true; this.on.hold?.(true); }
+  drag(x, y) { this.g.x = x / this.w; this.g.y = 1 - y / this.h; }
   release() { const g = this.g; if (!g.on) return; g.on = false; const k = clamp(g.m); if (!this.calm) Object.assign(this.rings[1], { x: g.x, y: g.y, t: 0, k: .3 + k * 1.5 }); if (!this.calm) this.burst = k; this.sound?.drop(k); try { navigator.vibrate?.(14); } catch {} this.on.hold?.(false); }
   // light the visitor's place on the globe
   shine(v) { const [a, o] = v || [0, 0], R = Math.PI / 180, m = this.mine.value; m.set(Math.cos(a * R) * Math.cos(o * R), Math.cos(a * R) * Math.sin(o * R), Math.sin(a * R), v ? 1 : 0); }
@@ -376,14 +389,12 @@ export class Engine {
         if (this.mobile && b && avg > b.avg * .92) { if (avg < 36) { this.pr = b.pr; this.hq = b.hq; this.resize(); } this.locked = avg < 36; }
         else if (avg > 23) { if (this.mobile) this.before = { avg, pr: this.pr, hq: this.hq }; if (Math.max(this.S.intro, this.S.fin) > .5 && this.hq > .5) { this.hq = Math.max(.5, this.hq * .82); this.resize(); } else if (this.pr > this.floor) { this.pr = Math.max(this.floor, this.pr * clamp(Math.sqrt(16 * n / acc), .72, .93)); this.resize(); } } acc = n = 0; } } };
     this.raf = requestAnimationFrame(loop);
-    let W = innerWidth, H = innerHeight;
-    addEventListener('resize', () => { if (innerWidth === W && Math.abs(innerHeight - H) < 140 && this.mobile) return; W = innerWidth; H = innerHeight; this.resize(); this.frame(0); ScrollTrigger.refresh(); });
-    addEventListener('pointermove', e => { if (this.mobile && e.pointerType !== 'mouse') return; this.pt.tx = e.clientX / innerWidth * 2 - 1; this.pt.ty = 1 - e.clientY / innerHeight * 2; if (e.pointerType === 'mouse') { const h = e.target.closest?.('a,button,canvas,dialog') ? -1 : this.pick(e); if (h !== this.hov) { this.hov = h; document.documentElement.style.cursor = h >= 0 ? 'pointer' : ''; } } }, { passive: true });
+    addEventListener('pointermove', e => { if (this.mobile && e.pointerType !== 'mouse') return; this.pt.tx = e.clientX / this.w * 2 - 1; this.pt.ty = 1 - e.clientY / this.h * 2; if (e.pointerType === 'mouse') { const h = e.target.closest?.('a,button,canvas,dialog') ? -1 : this.pick(e); if (h !== this.hov) { this.hov = h; document.documentElement.style.cursor = h >= 0 ? 'pointer' : ''; } } }, { passive: true });
     for (const e of ['wheel', 'touchstart', 'keydown']) addEventListener(e, () => { this.trip?.kill(); this.trip = null; this.idle = 0; if (e === 'touchstart') this.held = true; }, { passive: true });
     for (const e of ['touchend', 'touchcancel']) addEventListener(e, () => { this.held = false; this.idle = 0; }, { passive: true });
   }
   pick(e) {
-    const rc = this.rc ||= new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), this.cam);
+    const rc = this.rc ||= new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(e.clientX / this.w * 2 - 1, 1 - e.clientY / this.h * 2), this.cam);
     const h = rc.intersectObjects(this.worlds.filter(W => W.g.visible && W.melt < .5 && W.art.material.uniforms.uO.value > .4).map(W => W.art)); return h.length ? h[0].object.userData.song : -1;
   }
 }

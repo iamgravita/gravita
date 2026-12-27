@@ -95,3 +95,10 @@ header .home{width:136px}nav{gap:22px}header .vol,header .vol.in{display:none}.s
 main,header{opacity:calc(1 - var(--tw,0)*1.15)}
 .bar{position:fixed;z-index:4;left:0;right:0;top:0;height:clamp(44px,11vh,130px);background:#000;pointer-events:none;transform:translateY(calc((var(--tw,0) - 1)*101%))}.bar.low{top:auto;bottom:0;transform:translateY(calc((1 - var(--tw,0))*101%))}
 @media(prefers-reduced-motion:reduce){.bar{display:none}}
+
+/* phones held sideways, and very short windows */
+@media(min-aspect-ratio:1/1) and (max-height:520px){.panel{padding-top:58px;padding-bottom:14px;justify-content:center}.panel h2{font-size:clamp(24px,8.4vh,36px)}.panel .rel{font-size:16px}.panel .place small{display:none}.panel .place{margin-top:4px}.panel .links,.panel .links.plain{flex-wrap:nowrap;white-space:nowrap;gap:0 16px;margin-top:0;padding-bottom:0}.panel .links a,.panel .more{font-size:15px}.player .play{width:46px;height:46px}.end h2{font-size:30px}}
+@media(max-aspect-ratio:1/1) and (max-height:560px){.panel h2{font-size:clamp(24px,7.4vw,30px)}.panel .rel{margin-top:0;font-size:16px}.panel .place{display:none}.panel .player{margin-top:8px}.panel .links.plain{margin-top:0}.end h2{font-size:30px}}
+@media(max-width:400px) and (max-aspect-ratio:1/1){.panel .links.plain{gap:0 14px;flex-wrap:nowrap;white-space:nowrap}.panel .links a,.panel .more{font-size:15px}}
+@media(max-width:350px) and (max-aspect-ratio:1/1){.panel .links.plain{flex-wrap:wrap}.panel .links.plain>*{flex:none}}
+@media(max-aspect-ratio:1/1) and (max-height:600px){.end>p{display:none}.end h2{font-size:28px}.end footer{margin-top:0;font-size:14px;gap:0 20px}}
