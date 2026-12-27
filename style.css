@@ -82,3 +82,16 @@ header .home{width:136px}nav{gap:22px}header .vol,header .vol.in{display:none}.s
 /* the way in, when the browser waits for a click before it allows sound */
 #gate{position:fixed;inset:0;z-index:10;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(40px,8vh,72px);cursor:pointer;-webkit-tap-highlight-color:transparent}#gate>*{opacity:0;transition:opacity 1s}#gate.in>*{opacity:1}#gate.in button{transition-delay:.35s}#gate.out{opacity:0;transition:opacity .8s;pointer-events:none}
 #gate .wm{width:min(520px,74vw)}#gate button{min-width:148px;min-height:52px;padding:0 34px;border:1px solid #ffffff73;border-radius:26px;font-size:17px;letter-spacing:.12em;text-indent:.12em;transition:opacity 1s,background .3s,color .3s,border-color .3s}@media(hover:hover){#gate button:hover{background:#fff;color:#000;border-color:#fff}}
+
+/* gravity in the visitor's hand, their light on the Earth, and posters */
+#space,main,.panel,.hero,.end{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.hint{position:fixed;left:0;right:0;bottom:calc(var(--bot) + 18px);margin:0;text-align:center;font-size:17px;letter-spacing:.04em;color:#dddbe6;pointer-events:none}
+.more{display:inline-flex;align-items:center;min-height:44px;font-weight:400;padding:0;font-size:16px;text-align:left}.more span{border-bottom:1px solid #ffffff59;padding-bottom:3px;transition:border-color .3s}.more:hover span{border-color:#fff}.more[aria-pressed=true]{color:var(--c)}.more[aria-pressed=true] span{border-color:var(--c)}
+.poster>div{align-items:center;justify-content:center;gap:18px;padding-top:calc(var(--top) + 48px);text-align:center}.poster img{display:block;height:min(66dvh,860px);width:auto;max-width:84vw;object-fit:contain;-webkit-touch-callout:default}.poster p{margin:0;display:flex;gap:16px}.poster small{font-size:15px;color:#c9c7d4}
+.get{display:inline-flex;align-items:center;justify-content:center;min-width:132px;min-height:50px;padding:0 28px;border:1px solid #ffffff73;border-radius:25px;font-size:17px;color:#fff;text-decoration:none;transition:background .3s,color .3s}@media(hover:hover){.get:hover{background:#fff;color:#000}}
+@media(max-aspect-ratio:1/1){.links.plain{gap:0 18px}}
+
+/* time warp: the frame goes wide and everything but the picture steps back */
+main,header{opacity:calc(1 - var(--tw,0)*1.15)}
+.bar{position:fixed;z-index:4;left:0;right:0;top:0;height:clamp(44px,11vh,130px);background:#000;pointer-events:none;transform:translateY(calc((var(--tw,0) - 1)*101%))}.bar.low{top:auto;bottom:0;transform:translateY(calc((1 - var(--tw,0))*101%))}
+@media(prefers-reduced-motion:reduce){.bar{display:none}}

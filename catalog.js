@@ -15,6 +15,7 @@
    chord     notes (in Hz) of the world's ambient tone
    ──────────────────────────────────────────────────────────────── */
 window.GRAVITA = {
+  features: { score: false, light: false, poster: false },
   artist: "GRAVITA",
   tagline: "Gravity Pulls. Music Unites.",
   spotify: "https://open.spotify.com/artist/6oodTnxt6rvVnX8JPPkqdw",
@@ -23,7 +24,7 @@ window.GRAVITA = {
   // "audio/origin.mp3". It starts by itself, or on the visitor's first tap
   // where the browser blocks autoplay. Leave src "" for ambient tones.
   // This file is Origin from 0:18 onward, with a 2.5 second fade in.
-  soundtrack: { src: "audio/origin-18.mp3", title: "Origin", volume: 0.8 },
+  soundtrack: { src: "audio/origin-18.mp3", title: "Origin", volume: 0.8, song: "origin", from: 18 },
 
   // Footer links. Only entries with a url are shown.
   social: [

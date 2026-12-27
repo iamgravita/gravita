@@ -8,7 +8,7 @@ export class Sound {
     // fetch the whole song while the page loads, so it starts at once and loops cleanly on every browser
     if (this.trackUrl) this.ready = fetch(this.trackUrl).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(b => (this.blob = URL.createObjectURL(b))).catch(() => null);
     try { const v = parseFloat(localStorage.getItem('gravita-volume')); if (v >= .05 && v <= 1) this.vol = v; } catch {}
-    this.songs = songs.map(s => ({ url: s.preview, title: s.title, album: s.release, cover: s.cover, chord: s.chord || [98, 146.8, 220, 293.7], dur: PEAKS[s.id]?.[0] || 0, peaks: PEAKS[s.id]?.[1] || null, at: 0 })); this.cur = -1; this.held = false;
+    this.bedSong = st.song || ''; this.bedFrom = st.from || 0; this.sink = 0; this.songs = songs.map(s => ({ id: s.id, url: s.preview, title: s.title, album: s.release, cover: s.cover, chord: s.chord || [98, 146.8, 220, 293.7], dur: PEAKS[s.id]?.[0] || 0, peaks: PEAKS[s.id]?.[1] || null, at: 0 })); this.cur = -1; this.held = false;
     this.on = false; this.level = 0; this.listeners = new Set();
   }
   emit() { this.listeners.forEach(f => f()); }
@@ -18,7 +18,7 @@ export class Sound {
     this.master = c.createGain(); this.master.gain.value = 0;
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -14;
     this.an = c.createAnalyser(); this.an.fftSize = 512; this.an.maxDecibels = -6; this.an.smoothingTimeConstant = .45; this.bins = new Uint8Array(256);
-    this.music = c.createGain(); this.music.connect(this.an); this.an.connect(this.master);
+    this.music = c.createGain(); this.sinkF = c.createBiquadFilter(); this.sinkF.type = 'lowpass'; this.sinkF.frequency.value = 20000; this.music.connect(this.sinkF).connect(this.an); this.an.connect(this.master);
     this.master.connect(comp); comp.connect(c.destination);
     if (this.trackUrl) {
       this.track = new Audio(this.blob || this.trackUrl); this.track.loop = true; this.track.preload = 'auto'; this.track.addEventListener('error', async () => { const b = await this.ready; if (b && this.track.src !== b) { this.track.src = b; if (this.on) this.track.play().catch(() => {}); } else { this.trackUrl = ''; this.emit(); } });
@@ -37,7 +37,7 @@ export class Sound {
     // one pad voice per world, in a long generated reverb
     const len = c.sampleRate * 5, ir = c.createBuffer(2, len, c.sampleRate);
     for (const ch of [0, 1]) { const q = ir.getChannelData(ch); let l = 0; for (let i = 0; i < len; i++) { l += ((Math.random() * 2 - 1) - l) * .35; q[i] = l * Math.exp(-i / c.sampleRate * 1.3); } }
-    const rev = c.createConvolver(); rev.buffer = ir; const wet = c.createGain(); wet.gain.value = .9; rev.connect(wet).connect(this.music);
+    const rev = c.createConvolver(); rev.buffer = ir; const wet = c.createGain(); wet.gain.value = .9; rev.connect(wet).connect(this.music); this.ir = ir;
     this.pads = this.songs.map(t => {
       const g = c.createGain(), lp = c.createBiquadFilter(), dry = c.createGain(); g.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 500; dry.gain.value = .35; lp.connect(g); g.connect(rev); g.connect(dry).connect(this.music);
       t.chord.forEach((f, k) => { for (const d of [-4, 5]) { const o = c.createOscillator(), a = c.createGain(), m = c.createOscillator(), mg = c.createGain(); o.type = k ? 'triangle' : 'sawtooth'; o.frequency.value = f; o.detune.value = d; a.gain.value = k ? .05 : .035; m.frequency.value = .05 + k * .023 + (d > 0 ? .017 : 0); mg.gain.value = .032; m.connect(mg).connect(a.gain); o.connect(a).connect(lp); o.start(); m.start(); } });
@@ -105,6 +105,25 @@ export class Sound {
     try { const u = t.blob ||= URL.createObjectURL(await (await fetch(t.url)).blob()); if (this.cur !== i) return; e.src = u; await new Promise(ok => e.addEventListener('loadedmetadata', ok, { once: true })); e.currentTime = x; if (!this.held) await e.play(); } catch {} done();
   }
   seek(i, f) { const x = f * this.length(i); if (this.cur === i) this.jump(x); else this.songs[i].at = x; this.emit(); }
+  // what is sounding right now: which song, and the second it is at
+  now() {
+    if (!this.on || !this.ctx) return null; if (this.busy()) return { id: this.songs[this.cur].id, t: this.wish ?? this.song.currentTime, w: 1 };
+    return this.track && !this.track.paused && this.bedSong ? { id: this.bedSong, t: this.track.currentTime + this.bedFrom, w: .75 } : null;
+  }
+  // gravity on the music: k 0..1 slows it down and pulls it under, like a record held by hand
+  weigh(k) {
+    if (!this.ctx) return; const n = this.ctx.currentTime, r = Math.round((1 - .58 * k) * 50) / 50; this.sinkF.frequency.setTargetAtTime(20000 * Math.pow(.022, k), n, .05);
+    // under the music: a deep hum that grows, and a long echo as if from the bottom of a well
+    if (!this.hum && k > 0) { const c = this.ctx, h = this.hum = c.createGain(), lp = c.createBiquadFilter(); h.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 160; lp.connect(h).connect(this.master); for (const [f, a] of [[36.7, .5], [55.2, .28], [73.6, .12]]) { const o = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.value = f; g.gain.value = a; o.connect(g).connect(lp); o.start(); }
+      const v = c.createConvolver(); v.buffer = this.ir; this.well = c.createGain(); this.well.gain.value = 0; this.sinkF.connect(this.well).connect(v).connect(this.master); }
+    if (this.hum) { this.hum.gain.setTargetAtTime(.26 * k * k, n, k ? .12 : .25); this.well.gain.setTargetAtTime(1.1 * k, n, .1); }
+    if (r !== this.rate) { this.rate = r; for (const e of [this.track, this.song]) if (e) { e.preservesPitch = e.webkitPreservesPitch = false; try { e.playbackRate = r; e.defaultPlaybackRate = r; } catch {} } }
+  }
+  // the release: one deep falling tone
+  drop(k) {
+    if (!this.ctx || !this.on || k < .25) return; const c = this.ctx, n = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(110, n); o.frequency.exponentialRampToValueAtTime(34, n + .7);
+    g.gain.setValueAtTime(.0001, n); g.gain.exponentialRampToValueAtTime(.5 * k, n + .03); g.gain.exponentialRampToValueAtTime(.0001, n + 1.3); o.connect(g).connect(this.master); o.start(n); o.stop(n + 1.4);
+  }
   // near: 0..1 per song, speed: 0..1
   update(near, speed) {
     if (!this.ctx) { this.level *= .9; return; }

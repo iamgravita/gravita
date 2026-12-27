@@ -34,7 +34,7 @@ void main(){float d=mod(uZ-aO.z,uL);float s=clamp(uStretch,-uL*.5,uL*.5)*(.4+aR.
   vec2 pa=a.xy/a.w*uRes*.5,pb=b.xy/b.w*uRes*.5;vec2 dir=pa-pb;float len=length(dir);dir=len>.01?dir/len:vec2(1,0);
   float w=clamp((.34+pow(aR.x,5.)*1.25)*(1.+52./(d0+10.)),.55,3.4)*uRes.y/900.;w=max(w,1.05);
   vec2 n=vec2(-dir.y,dir.x);vec2 q=mix(pb-dir*w,pa+dir*w,position.x)+n*w*position.y;
-  gl_Position=vec4(q/(uRes*.5),.9999,1.);vP=vec2(position.x,position.y);vAsp=(len+2.*w)/w;
+  gl_Position=vec4(q/(uRes*.5),.999995,1.);vP=vec2(position.x,position.y);vAsp=(len+2.*w)/w;
   float fog=smoothstep(uL,uL*.45,d)*smoothstep(1.,10.,d);fog*=mix(1.,smoothstep(420.,340.,abs(P.y)),clamp(min(uRise,840.-uRise)/60.,0.,1.));fog*=mix(1.,smoothstep(uL*.80,uL*.30,d),clamp(abs(uStretch)/60.,0.,1.));
   vA=fog*uO*mix(.20,1.,pow(aR.x,1.8))*mix(1.,.85,clamp(len/80.,0.,1.))*mix(1.,smoothstep(.62,.74,fract(aR.y*7.31+aR.z*3.7)),uThin);vC=mix(mix(vec3(.66,.78,1.),vec3(1.),smoothstep(0.,.55,aR.z)),vec3(1.,.74,.50),smoothstep(.72,1.,aR.z));}`;
 export const WARP_FS = /* glsl */`varying vec2 vP;varying vec3 vC;varying float vA;varying float vAsp;
@@ -49,18 +49,20 @@ export const BILL_VS = /* glsl */`varying vec2 vUv;varying float vD;uniform floa
 const TRI = /* glsl */`uniform sampler2D uN,uNM;vec4 tri(vec3 d,float s){vec3 w=pow(abs(normalize(d)),vec3(3.));w/=w.x+w.y+w.z;return texture2D(uNM,d.yz*s)*w.x+texture2D(uNM,d.xz*s+.3)*w.y+texture2D(uNM,d.xy*s+.6)*w.z;}`;
 
 // Bright point with fine diffraction spikes.
-export const ART_VS = /* glsl */`varying vec2 vUv;varying vec3 vN,vW,vO;varying float vQ;uniform float uMelt,uSpan,uT;uniform vec3 uC2;
+export const ART_VS = /* glsl */`varying vec2 vUv;varying vec3 vN,vW,vO;varying float vQ;uniform float uMelt,uSpan,uT;uniform vec3 uC2;uniform vec4 uHand;
 void main(){vUv=uv;vO=normal;vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);vQ=0.;
   // the side nearest the black hole goes first: pulled into threads, wound around it, swallowed
   if(uMelt>.001){vec2 d=w.xy-uC2.xy;float r=length(d),q=smoothstep(0.,1.,uMelt*2.-.5-(r-length(modelMatrix[3].xy-uC2.xy))/uSpan*.8);
     float sag=sin(uv.x*17.+uT*.9)*.5+sin(uv.x*7.3-uT*.6)+sin(uv.y*11.+uT*.7)*.5;q=clamp(q+sag*.07*q*(1.-q)*4.,0.,1.);
     float k=mix(1.,.05,q*q),an=q*q*q*2.2;d=mat2(cos(an),sin(an),-sin(an),cos(an))*d*k;d+=vec2(sin(uv.y*9.+uT*.8),-1.1-sag)*uSpan*.11*q*(1.-q)*2.;w.xy=uC2.xy+d;vQ=q;}
+  if(uHand.w>.001){float D=cameraPosition.z-w.z;vec2 d=w.xy-(cameraPosition.xy+uHand.xy*D);float r=length(d)/(uHand.z*D),f=uHand.w*exp(-r*r*.55),an=f*.9;d=mat2(cos(an),sin(an),-sin(an),cos(an))*d*(1.-.82*f);w.xy=cameraPosition.xy+uHand.xy*D+d;vQ=max(vQ,smoothstep(.55,1.05,f)*.55);}
   vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
-export const ART_FS = /* glsl */`varying float vQ;varying vec2 vUv;varying vec3 vN,vW,vO;uniform sampler2D uMap;uniform vec3 uB,uC;uniform float uO,uBeat,uHas,uBack;uniform vec2 uPt;
+export const ART_FS = /* glsl */`uniform vec4 uHand;varying float vQ;varying vec2 vUv;varying vec3 vN,vW,vO;uniform sampler2D uMap;uniform vec3 uB,uC;uniform float uO,uBeat,uHas,uBack;uniform vec2 uPt;
 const float M=1.02;  // the plane is slightly larger than the picture, leaving room for a smooth edge
 void main(){vec2 q=(vUv-.5)*M,w=max(fwidth(q),vec2(1e-5)),e=.5-abs(q);vec2 aa=clamp(e/w+.5,0.,1.);float a=aa.x*aa.y;if(a<=0.)discard;vec3 c;
   if(uBack>.5)c=mix(uB,uC,.4)*.30;
   else{c=mix(uB*.15,texture2D(uMap,clamp(q+.5,.0005,.9995),-.4).rgb,uHas);float ed=min(e.x/w.x,e.y/w.y);c+=uC*(1.-smoothstep(.5,1.8,ed))*.28*(1.-smoothstep(0.,.25,vQ));c*=1.+uBeat*.12;float h=smoothstep(.05,.8,vQ),l=max(c.r,max(c.g,c.b));float g=pow(l,.45);c=mix(c*(1.+2.5*h),mix(vec3(.34,.135,.036),vec3(1.,.84,.58),smoothstep(.06,.62,g+.10*sin(vUv.x*23.+vUv.y*9.)))+c*1.2,h*.9);a*=mix(1.,.62+.38*smoothstep(.05,.5,g),h);}  // heated as it falls
+  if(uHand.w>.001){float D=cameraPosition.z-vW.z,r=length(vW.xy-(cameraPosition.xy+uHand.xy*D))/(uHand.z*D);a*=mix(1.,smoothstep(.55,1.75,r),min(1.,uHand.w*1.3));}
   c=clamp(c,0.,1.);c=mix(12.92*c,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));gl_FragColor=vec4(c,a*min(1.,uO*mix(1.,1.4,smoothstep(0.,.35,vQ)))*(1.-smoothstep(.9,1.,vQ)));}`;
 // Black hole: light paths are integrated around a Schwarzschild mass, so the
 // ring above and below the shadow is the far side of the disc, bent into view.
@@ -115,16 +117,36 @@ void main(){vec2 o=uPx;vec3 c=texture2D(uM,vUv+vec2(-2.*o.x,0)).rgb+texture2D(uM
 
 // Final image: passing masses bend the frame, speed smears it, music ripples it.
 export const FINAL_FS = blur => /* glsl */`precision highp float;varying vec2 vUv;uniform sampler2D uM,uG;uniform vec2 uVan;
-uniform float uAsp,uWarp,uT,uFade,uBloom,uSharp;uniform vec3 uTint;${SAFE}
+uniform float uAsp,uWarp,uT,uFade,uBloom,uSharp;uniform vec3 uTint;uniform vec4 uMass[2],uRing[2];uniform vec4 uTime;
+// the disc of the visitor's own black hole: thin, tilted, brighter on the side that turns towards us
+uniform sampler2D uNM;
+vec4 disc(vec2 p,float T){float a=-.34;p=mat2(cos(a),sin(a),-sin(a),cos(a))*p;vec2 q=vec2(p.x,p.y/.15);float r=length(q),an=atan(q.y,q.x)/6.2831853,t=(r-.70)/2.1;vec4 o=vec4(0.);
+  if(t>0.&&t<1.){float sp=T*.030/(.35+r*.5);vec4 n1=textureLod(uNM,vec2(an+sp,r*.42),1.),n2=textureLod(uNM,vec2(an*3.+sp*3.,r*.16+.3),1.),n3=textureLod(uNM,vec2(an*7.+sp*7.,r*.5+n1.r*.12),1.);
+    float s=smoothstep(.36,.70,n1.r*.45+n1.b*.25+n3.a*.30),torn=smoothstep(.30,.66,n2.r+.32*(1.-t)-.10),side=mix(.40,1.9,smoothstep(1.5,-1.5,p.x)),h=pow(1.-t,1.9);
+    vec3 c=mix(vec3(.62,.15,.030),vec3(1.,.55,.23),smoothstep(.15,.75,s));c=mix(c,vec3(1.,.90,.80),clamp(h*1.15-.12+s*.18*h,0.,1.));
+    float al=clamp((.16+s)*torn*(.35+h*1.4),0.,.95)*smoothstep(0.,.03,t)*smoothstep(1.,.55,t);o=vec4(c*al*(.32+1.25*h)*side,al);}
+  return o;}${SAFE}
 float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-void main(){vec2 u=vUv;
-  vec2 v=u-uVan;float ed=dot(v,v);vec3 c;float w=uWarp;
+// a mass bends the light around it: uMass is place, Einstein radius, shadow; uRing is a wave leaving a point: place, radius, strength
+void main(){vec2 u=vUv,as=vec2(uAsp,1.);float dark=1.;vec3 halo=vec3(0.);
+  for(int i=0;i<2;i++){vec4 m=uMass[i];if(m.z>.0005){vec2 d=(vUv-m.xy)*as;float r=length(d)+1e-5,E=m.z,x=r/E,f=E*E/(r*r+E*E*.012)*exp(-x*x*.035);float tw=.55*exp(-x*.9);
+      vec2 s=d*(1.-f);s=mat2(cos(tw),sin(tw),-sin(tw),cos(tw))*s;u+=(s-d)/as;
+      if(m.w>.001){float R=E*.50,px=1.5/float(textureSize(uM,0).y);dark*=1.-m.w*(1.-smoothstep(R-px*2.,R+px*2.+E*.05,r));float g=abs(r-R*1.10),up=.40+.75*smoothstep(-R,R,d.y-d.x*.354),sd=mix(.55,1.5,smoothstep(R,-R,d.x));vec3 warm=vec3(1.,.80,.58);
+        halo+=m.w*(vec3(1.,.95,.90)*(1.-smoothstep(px*.6,px*2.4,g))*.9+warm*up*sd*(smoothstep(R*.99,R*1.06,r)*exp(-(r-R)/E*8.5)*.85+exp(-g/E*3.2)*.055));
+        vec4 k=disc(d/E,uTime.w)*m.w;float fr=smoothstep(.015,-.015,(d.y-d.x*.354)/E);float vis=mix(smoothstep(R*.98,R*1.03,r),1.,fr);dark*=1.-k.a*vis;halo=halo*(1.-k.a*vis)+k.rgb*vis;}}
+    vec4 q=uRing[i];if(q.w>.002){vec2 d=(vUv-q.xy)*as;float r=length(d)+1e-5,w=.045+q.z*.10,k=(r-q.z)/w,b=exp(-k*k);u-=d/r/as*b*k*q.w*.055;halo+=uTint*b*q.w*.055;}}
+  u=clamp(u,.001,.999);vec2 v=u-uVan;float ed=dot(v,v);vec3 c;float w=uWarp;
   if(w>.004){float j=h(gl_FragCoord.xy);c=vec3(0.);float tot=0.;
     for(int i=0;i<${blur};i++){float t=(float(i)+j)/${blur}.;float k=1.-w*t*.045*smoothstep(.0,.35,ed);
       vec2 a=uVan+v*k;float g=1.-t*.5;c+=vec3(texture2D(uM,uVan+v*(k+w*.002*ed*4.)).r,texture2D(uM,a).g,texture2D(uM,uVan+v*(k-w*.002*ed*4.)).b)*g;tot+=g;}c/=tot;}
+  else if(uTime.x>.004){  // a long exposure: light smears around the mass, and red and blue part
+    vec4 m=uMass[0];vec2 d=(u-m.xy)*as;float r=length(d),f=uTime.x*exp(-r/max(m.z,.01)*.22),j=h(gl_FragCoord.xy),tot=0.;c=vec3(0.);
+    for(int i=0;i<${Math.max(blur, 12)};i++){float t=(float(i)+j)/${Math.max(blur, 12)}.-.5,a=t*f*.5,ca=f*.010;mat2 q=mat2(cos(a),sin(a),-sin(a),cos(a));vec2 e=q*d;float g=1.-abs(t)*.9;c+=vec3(texture2D(uM,m.xy+e*(1.+ca)/as).r,texture2D(uM,m.xy+e/as).g,texture2D(uM,m.xy+e*(1.-ca)/as).b)*g;tot+=g;}c/=tot;
+    float x=length((vUv-m.xy)*as);c*=mix(vec3(1.),vec3(1.22,.92,.74),uTime.x*exp(-x/max(m.z,.01)*.8));c=mix(c,vec3(dot(c,vec3(.3,.5,.2))),uTime.x*.22);c*=1.-uTime.x*.55*smoothstep(.15,1.05,x);}
   else{c=texture2D(uM,u).rgb;vec2 px=1./vec2(textureSize(uM,0));vec3 b=texture2D(uM,u+vec2(px.x,0)).rgb+texture2D(uM,u-vec2(px.x,0)).rgb+texture2D(uM,u+vec2(0,px.y)).rgb+texture2D(uM,u-vec2(0,px.y)).rgb;
     vec3 lo=min(c,b*.25)*.8,hi=max(c,b*.25)*1.25+.02;c=clamp(c+(c-b*.25)*uSharp,lo,hi);}
-  c=ok(c);c+=ok(texture2D(uG,u).rgb)*uBloom;
+  c=ok(c);c+=ok(texture2D(uG,u).rgb)*uBloom;c=c*dark+halo;
+  if(uTime.y>.003){vec2 e=(vUv-uMass[0].xy)*as;c+=(mix(uTint,vec3(1.),.5)*exp(-abs(e.y)*150.)*exp(-abs(e.x)*1.7)*.9+vec3(1.,.9,.8)*exp(-dot(e,e)*26.)*.55)*uTime.y;}  // the release: one wide flare
   c*=1.-smoothstep(.25,1.05,length((vUv-.5)*vec2(min(uAsp,1.3),1.)))*.46;
   c=min(c,.68)+.32*tanh(max(c-.68,0.)/.42);c=mix(12.92*c,1.055*pow(max(c,1e-5),vec3(1./2.4))-.055,step(.0031308,c));
   c=max(vec3(0.),c-.022)*1.0225;float lum=max(c.r,max(c.g,c.b));c+=(h(gl_FragCoord.xy)-.5)*.006*smoothstep(.0,.03,lum);gl_FragColor=vec4(c*uFade,1.);}`;
@@ -144,8 +166,8 @@ void main(){vUv=uv;float e=.03;float h=(lum(uv+vec2(e,e),uLod)+lum(uv+vec2(-e,e)
   float r=length(uv-uMid);vec3 p=position;p.z+=(h-.28)*uDepth+uCore*exp(-r*r*22.);vec4 w=modelMatrix*vec4(p,1.);
   float k=length(modelMatrix[1].xyz);w.xy+=(h-.25+uCore*exp(-r*r*22.)*1.5)*k*.045*(uPt+vec2(sin(uT*.13),cos(uT*.11))*.45);
   vec4 v=viewMatrix*w;vD=length(v.xyz);gl_Position=projectionMatrix*v;}`;
-export const PHOTO_FS = /* glsl */`uniform sampler2D uMap;uniform float uO,uLight,uNear,uBeat;uniform vec2 uRes;uniform vec4 uText;varying vec2 vUv;varying float vD;
-void main(){vec3 c=texture2D(uMap,vUv).rgb;float l=max(c.r,max(c.g,c.b));c*=uLight*(1.+l*l*.35)*(1.+uBeat*.10);
+export const PHOTO_FS = /* glsl */`uniform sampler2D uMap;uniform float uO,uLight,uNear,uBeat,uMus;uniform vec2 uRes;uniform vec4 uText;varying vec2 vUv;varying float vD;
+void main(){vec3 c=texture2D(uMap,vUv).rgb;float l=max(c.r,max(c.g,c.b));c*=uLight*(1.+l*l*.35)*(1.+uBeat*.10);c*=mix(uMus,pow(uMus,1.6),smoothstep(.75,.15,l));
   vec2 q=(gl_FragCoord.xy/uRes-uText.xy)/uText.zw;c*=1.-uNear*.80*(1.-smoothstep(.35,1.15,length(q)));
   c*=1.-uNear*.62*smoothstep(.84,1.,gl_FragCoord.y/uRes.y);gl_FragColor=vec4(c*uO*smoothstep(30.,330.,vD),1.);}`;
 // Real galaxies and stars cut from the Webb Deep Field, so far away they never move
@@ -164,7 +186,7 @@ void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW);if(dot(N,V)<0.)N
   vec3 c=a*(vec3(1.,.93,.84)*nl*1.25+vec3(.10,.17,.32)*e*.55+.015)+vec3(1.,.80,.56)*sp+vec3(.12,.24,.52)*fr*.35;gl_FragColor=vec4(min(c,vec3(1.6)),1.);}`;
 
 // The Earth now: NASA's cloud-free daytime map where the sun is up, measured city lights where it is not
-export const EARTH_FS = /* glsl */`varying vec3 vN,vW,vO;uniform sampler2D uDay,uDayR,uNig,uNigR;uniform vec3 uL;uniform mat3 uG;uniform float uT,uBeat,uLon,uHas,uNear;uniform vec2 uRes;uniform vec4 uText;${TRI}
+export const EARTH_FS = /* glsl */`varying vec3 vN,vW,vO;uniform sampler2D uDay,uDayR,uNig,uNigR;uniform vec3 uL;uniform mat3 uG;uniform float uT,uBeat,uLon,uHas,uNear,uMus;uniform vec4 uMine;uniform vec2 uRes;uniform vec4 uText;${TRI}
 void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW),g=uG*N;float lat=asin(clamp(g.z,-1.,1.))*57.29578,rel=atan(g.y*cos(uLon)-g.x*sin(uLon),g.x*cos(uLon)+g.y*sin(uLon))*57.29578;
   vec2 b=vec2((rel+uLon*57.29578)/360.+.5,lat/180.+.5),r=vec2(rel/180.+.5,(lat+57.)/135.);
   float in1=uHas*smoothstep(0.,.03,r.x)*smoothstep(1.,.97,r.x)*smoothstep(0.,.03,r.y)*smoothstep(1.,.97,r.y);
@@ -176,8 +198,10 @@ void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW),g=uG*N;float lat
   vec3 warm=mix(vec3(1.,.50,.24),vec3(1.,.97,.92),smoothstep(0.,.32,nl));vec3 lit=(d*2.05+vec3(.62,.65,.70)*cl)*warm*(.10+1.05*pow(sun,.72))*day;
   float sp=pow(max(0.,dot(reflect(-V,N),uL)),42.)*sea*(1.-cl);lit+=vec3(1.,.90,.74)*sp*.26*day;
   float c=pow(n,1.25);vec3 dark=d*vec3(.040,.056,.092)+vec3(.0024,.0052,.0135)+vec3(.012,.018,.030)*cl;
-  dark+=mix(vec3(1.,.50,.17),vec3(1.,.83,.58),smoothstep(.1,.85,n))*c*1.9*(1.-cl*.8)*(.4+.6*smoothstep(.02,.35,mu))*(1.+uBeat*.12);
+  dark+=mix(vec3(1.,.50,.17),vec3(1.,.83,.58),smoothstep(.1,.85,n))*c*1.9*(1.-cl*.8)*(.4+.6*smoothstep(.02,.35,mu))*(1.+uBeat*.12)*uMus;
   vec3 o=lit+dark*(1.-day);float f=pow(1.-mu,3.2);o=mix(o,vec3(.20,.42,.86)*(.20+.90*pow(sun,.6)),f*day*.62);
+  if(uMine.w>.001){float a=acos(clamp(dot(g,uMine.xyz),-1.,1.))*57.29578,b=.5+.5*sin(uT*1.6);  // the visitor's own light
+    o+=vec3(1.,.80,.46)*uMine.w*(exp(-a*a*9.)*2.6+exp(-a*1.5)*(.26+.12*b))+vec3(1.,.86,.6)*uMine.w*exp(-pow((a-mod(uT,4.5)*2.2)*2.4,2.))*.34*(1.-mod(uT,4.5)/4.5);}
   o+=vec3(1.,.42,.16)*exp(-pow((nl-.01)/.07,2.))*pow(1.-mu,2.)*.17;o+=vec3(.05,.12,.34)*pow(1.-mu,6.)*(1.-day)*.35;
   vec2 k=(gl_FragCoord.xy/uRes-uText.xy)/uText.zw;o*=1.-uNear*.60*(1.-smoothstep(.35,1.15,length(k)));gl_FragColor=vec4(o,1.);}`;
 // The atmosphere seen edge-on: blue in daylight, copper at the edge of night, a faint airglow in the dark
