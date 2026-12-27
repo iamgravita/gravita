@@ -2,18 +2,18 @@ import * as THREE from 'three';
 import * as G from './shaders.js';
 import { SKIES, PASSING } from './skies.js';
 import { place, sunAt } from './earth.js';
-import { SCORE, STYLE } from './score.js';
+import { PULSE, SCORE, STYLE } from './score.js';
 const { gsap, ScrollTrigger } = window;
 const V3 = THREE.Vector3, C = h => new THREE.Color(h);
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const WHITE = C('#ffffff');
 const LEG = 1600;                       // distance between songs
-const LONG = { earth: 3.6 };            // some worlds lie farther out: how many times the usual distance and scroll
+const LONG = { earth: 4.6 };            // some worlds lie farther out: how many times the usual distance and scroll
 const GLASS = .70;                      // the covers let a little of the scene behind them through
-const FARTHER = 2.3;                    // and how much longer the scroll there is
+const FARTHER = 3;                      // and how much longer the scroll there is
 const BASE = ['#080505', '#e0b48c', '#fff1e4'];   // colours outside any song's world
-const LEN = { dive: 125, travel: 150, dwell: 95, leave: 185, end: 150, rest: 40 };  // scroll length, in % of screen height
+const LEN = { dive: 125, travel: 150, dwell: 95, leave: 185, end: 150, rest: 40, jump: 100 };  // scroll length, in % of screen height
 
 export class Engine {
   constructor(canvas, data, sound) {
@@ -23,8 +23,8 @@ export class Engine {
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false });
     this.r.autoClear = false; this.r.outputColorSpace = THREE.LinearSRGBColorSpace;
-    this.S = { z: 0, d: 27, inc: .105, intro: 1, fin: 0, shift: 1, away: 0, hyper: 0 };
-    this.flow = 0; this.rise = 0; this.burst = 0; this.feat = { hold: true, score: true, light: true, poster: true, ...data.features };
+    this.S = { z: 0, d: 27, inc: .105, intro: 1, fin: 0, shift: 1, away: 0, hyper: 0 }; this.calmE = 0; this.way = 1;
+    this.flow = 0; this.rise = 0; this.burst = 0; this.feat = { hold: true, score: true, pulse: true, light: true, poster: true, ...data.features };
     this.I = { fade: 0, stars: 0, disc: 0 };       // opening reveal, played once by time
     this.pt = { x: 0, y: 0, tx: 0, ty: 0 }; this.v = 0; this.t = 0; this.active = -1; this.on = {};
     this.pr = Math.min(devicePixelRatio || 1, this.mobile ? 2.25 : 2); this.sharp = Math.min(devicePixelRatio || 1, 3);  // on phones the covers keep the full screen resolution whatever the scene behind them uses
@@ -181,7 +181,7 @@ export class Engine {
       const m = this.photo(sky, nearU), it = hero(m, q.wide, q.tall, 2150); it.sky = this.shot[sky]; it.back = 380; if (q.tilt) m.rotation.set(q.tilt[0], q.tilt[1] * side, 0);
     }
     // artwork
-    const g = new THREE.Group(), plate = this.plate ||= new THREE.PlaneGeometry(1.02, 1.02, 56, 56), skin = back => new THREE.Mesh(plate, this.mat(G.ART_VS, G.ART_FS, { uBack: back, uMap: this.covers[i], uHas: this.covers[i].value ? 1 : 0, uB: B, uC: D, uPt: this.uPt, uMelt: 0, uSpan: 4, uC2: new V3() }, { transparent: true, depthTest: false, depthWrite: false }));
+    const g = new THREE.Group(), plate = this.plate ||= new THREE.PlaneGeometry(1.02, 1.02, 56, 56), skin = back => new THREE.Mesh(plate, this.mat(G.ART_VS, G.ART_FS, { uBack: back, uMap: this.covers[i], uHas: this.covers[i].value ? 1 : 0, uB: B, uC: D, uPt: this.uPt, uMelt: 0, uSpan: 4, uC2: new V3(), uPulse: new THREE.Vector2(), uGlobe: new V3(...(s.id === 'starlink' ? [-0.0593, -1.0423, 0.9503] : [0, 0, 0])) }, { transparent: true, depthTest: false, depthWrite: false }));
     const slab = new THREE.Group(), art = skin(0), edge = skin(1); edge.position.z = -.02; edge.renderOrder = 0; art.renderOrder = 1; art.userData.song = i; edge.material.uniforms.uO = art.material.uniforms.uO; slab.add(edge, art); this.front.add(slab);
     g.position.z = z; this.scene.add(g);
     Object.assign(W, { g, slab, art }); this.worlds.push(W);
@@ -193,14 +193,18 @@ export class Engine {
     tl.to(S, { d: 1.35, duration: LEN.dive - 5, ease: 'power2.in' }, 5).to(S, { shift: 0, duration: 70, ease: 'power1.inOut' }, 15).to(S, { inc: .02, duration: LEN.dive - 5 }, 5);
     // each leg starts and ends at the drift speed, with no jolt where a song begins
     const S7 = x => x * x * x * x * (35 - 84 * x + 70 * x * x - 20 * x * x * x), glide = x => .0042 * x + .9958 * S7(x);
+    // the long way to Earth: up to light speed early, back down before the planet fills the sky, then a slow arrival
+    const arrive = (() => { const N = 600, a = [0]; for (let i = 0; i < N; i++) { const x = (i + .5) / N, r = 1 - x; a.push(a[i] + .012 + ss(0, .17, x) * (1 - ss(.30, .52, x)) + .30 * ss(.2, .45, x) * r * r * (3 - 2 * r) * 1.6); } return x => { const q = clamp(x) * N, i = Math.min(N - 1, q | 0); return (a[i] + (a[i + 1] - a[i]) * (q - i)) / a[N]; }; })();
     let t = LEN.dive; this.stops = []; this.legs = []; tl.to(S, { intro: 0, duration: 12 }, t);
     for (let i = 0; i < n; i++) {
-      const z = this.zs[i + 1], long = LEN.travel * (LONG[this.songs[i].world] ? FARTHER : 1); tl.to(S, { z: z + 13.2, duration: long, ease: glide }, t); this.legs.push([t, t + long]); t += long;
+      const z = this.zs[i + 1], long = LEN.travel * (LONG[this.songs[i].world] ? FARTHER : 1); tl.to(S, { z: z + 13.2, duration: long, ease: this.songs[i].world === 'earth' ? arrive : glide }, t); this.legs.push([t, t + long]); t += long;
       this.stops.push(t + LEN.dwell * .4); tl.to(S, { z: z + 9, duration: LEN.dwell }, t); t += LEN.dwell;
     }
     // leaving the last world: on past it, low over the surface as it slides away underneath ...
     const zl = this.zs[n] - 34, E = LEN.end; tl.to(S, { z: zl, duration: LEN.leave, ease: x => .16 * x + .84 * x * x }, t).to(S, { away: 1, duration: LEN.leave, ease: x => .35 * x + .65 * x * x * (3 - 2 * x) }, t); t += LEN.leave;
-    const h = t - 32;  // it starts to show while the last of the Earth is still going by
+    // ... Earth is behind now, so back up to light speed ...
+    tl.to(S, { hyper: .85, duration: 62, ease: 'sine.inOut' }, t - 24).to(S, { hyper: 0, duration: 84, ease: 'sine.inOut' }, t + 48); t += LEN.jump;
+    const h = t - 32;
     // ... and the black hole comes out of the dark ahead
     tl.set(S, { d: 120, inc: .16, shift: 1 }, h).to(S, { z: this.zs[n + 1], duration: E, ease: 'sine.out' }, t).to(S, { d: 21, duration: E * 1.1, ease: 'power3.out' }, h + E * .08).to(S, { fin: 1, duration: E * .5 }, h + E * .08);
     t += LEN.end; this.stops.push(t + 10); tl.to(S, { d: 18.5, duration: LEN.rest }, t); t += LEN.rest;
@@ -249,7 +253,9 @@ export class Engine {
     if (this.tl && !this.still) this.drive(dt); const t = this.t; this.tick.value = t;
     const p = this.pt, ez = 1 - Math.exp(-dt * 4); p.x += (p.tx - p.x) * ez; p.y += (p.ty - p.y) * ez; this.uPt.value.set(p.x, p.y);
     const raw = this.lz === undefined ? 0 : (this.lz - S.z) / Math.max(dt, .001); this.lz = S.z; if (!this.still) this.v += (raw - this.v) * (1 - Math.exp(-dt * 9)); const v = this.v;
-    let speed = Math.max(1 - Math.exp(-Math.abs(v) / 2300), S.hyper * .94); this.flow = (this.flow + dt * S.hyper * S.hyper * (this.calm ? 0 : 2600)) % 900; this.rise = 3000 * (Math.exp(4.2 * S.away) - 1) / (Math.exp(4.2) - 1);  // how far on past the last world, in even steps to the eye
+    let speed = Math.max(1 - Math.exp(-Math.abs(v) / 2300), S.hyper * .94); this.flow = (this.flow + dt * S.hyper * S.hyper * this.way * (this.calm ? 0 : 2600)) % 900; this.rise = 3000 * (Math.exp(4.2 * S.away) - 1) / (Math.exp(4.2) - 1);  // how far on past the last world, in even steps to the eye
+    // no light speed while the Earth is in view, however fast the scroll
+    { const e = this.earth, d = e ? S.z - e.z : 1e5, q = ss(3800, 2950, d) * (1 - ss(.80, 1, S.away)) * (1 - S.fin); this.calmE = q; speed *= 1 - .9 * q; this.way += ((this.dir || 1) - this.way) * (1 - Math.exp(-dt * 4)); }
     if (this.calm) speed *= .12; this.speed = speed;
     this.sound?.update(this.near, speed); this.beat.value = this.sound?.level || 0; const bt = this.beat.value;
     const mu = this.listen(dt), gr = this.weight(dt);
@@ -264,7 +270,7 @@ export class Engine {
     cam.rotation.set(p.y * .018 + (Math.sin(t * 31) * speed * .0016) * sway, -p.x * .024 + Math.sin(t * 27) * speed * .0016 * sway, (Math.sin(f * Math.PI * 2) * .10 + clamp(v / 9000, -.12, .12)) * sway * space);
     cam.fov = this.fov0 + speed * speed * 24 - (mu.ten * 5.5 * mu.st.pull - mu.kick * 3.2) * mu.w - (clamp(gr.m) * 8 - this.burst * 9) * sway; cam.rotation.z += Math.sin(this.real * .35) * .05 * clamp(gr.m) * sway; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     // flying stars
-    const w = U(this.warp.material); w.uZ.value = S.z - this.flow; w.uRise.value = 0; w.uThin.value = S.hyper; this.flow = (this.flow + dt * (mu.ten * 130 * mu.st.pull + mu.kick * 760) * mu.w * (this.calm ? 0 : 1) + dt * this.burst * 1500 * sway) % 900; w.uStretch.value = clamp(v * .034 + mu.kick * mu.w * 46 + this.burst * 110 + S.hyper * S.hyper * 400, -420, 420) * (this.calm ? .1 : 1); w.uO.value = clamp(1 - S.intro) * (1 - S.fin) * (1 - Math.max(...this.near) * (1 - Math.max(speed, this.burst, mu.w * Math.max(mu.kick * .9, mu.ten * .35)))) * sky; this.warp.visible = w.uO.value > .002;
+    const w = U(this.warp.material); w.uZ.value = S.z - this.flow; w.uRise.value = 0; w.uThin.value = S.hyper; this.flow = (this.flow + dt * (mu.ten * 130 * mu.st.pull + mu.kick * 760) * mu.w * (this.calm ? 0 : 1) + dt * this.burst * 1500 * sway) % 900; w.uStretch.value = clamp(v * .034 + mu.kick * mu.w * 46 + this.burst * 110 + S.hyper * S.hyper * this.way * 400, -420, 420) * (1 - .94 * this.calmE) * (this.calm ? .1 : 1); w.uO.value = clamp(1 - S.intro) * (1 - S.fin) * (1 - Math.max(...this.near) * (1 - Math.max(speed, this.burst, mu.w * Math.max(mu.kick * .9, mu.ten * .35)))) * sky; this.warp.visible = w.uO.value > .002;
     // roadside objects
     for (const it of this.items) { const d = S.z - it.z, on = d > -(it.back || 90) && d < it.far && space > .002; it.o.visible = on; if (!on) continue; let o = ss(it.far, it.far * .62, d) * it.op * space; if (it.sky) o *= ss(0, 1.4, t - (it.sky.born ?? t)); if (it.pass !== undefined) o *= 1 - this.quiet; for (const m of it.m) if (m.transparent) m.uniforms.uO.value = o; if (it.keep) it.o.scale.setScalar(1000 * Math.max(.001, ss(it.far, it.far * .8, d) * space)); if (it.solid) it.o.scale.setScalar(Math.max(.001, ss(it.far, it.far * .55, d))); }
     // satellites hold their orbits, all drifting the same way along the curve of the Earth
@@ -303,13 +309,14 @@ export class Engine {
   }
   // the music's shape at this second: energy, the build before a drop, and the drop itself
   listen(dt) {
-    const M = this.song, S = this.S, now = !this.feat.score ? null : this.still ? this.fake : this.sound?.now?.(), C2 = now && SCORE[now.id], z = 1 - Math.exp(-dt * 2.2);
+    const M = this.song, S = this.S, live = this.still ? this.fake : this.sound?.now?.(), now = this.feat.score ? live : null, C2 = now && SCORE[now.id], z = 1 - Math.exp(-dt * 2.2);
+    if (live && this.feat.pulse && this.active >= 0 && !S.fin) for (const [T, k] of PULSE[live.id] || []) { const d = live.t - T; if (d >= 0 && d < .35 && this.lastPulse !== live.id + T) { this.lastPulse = live.id + T; Object.assign(this.rings[0], { t: d, k: k * 1.25 }); } else if (d < 0 || d > 3) { if (this.lastPulse === live.id + T) this.lastPulse = ''; } }
     if (!C2) { M.w += (0 - M.w) * z; M.ten += (0 - M.ten) * z; M.kick *= Math.exp(-dt * 2); }
     else {
       const t = now.t, x = clamp(t * 2, 0, C2.e.length - 1.001), i = Math.floor(x), v = k => parseInt(C2.e[k], 36) / 35, e = v(i) + (v(i + 1) - v(i)) * (x - i); M.st = STYLE[now.id];
       let since = 99, ten = 0, k = 1, at = -1; C2.drops.forEach(([T, lead, w], j) => { if (t >= T && t - T < since) { since = t - T; k = w; at = j; } const L = Math.min(lead + 2, 9); if (t < T && T - t < L) ten = Math.max(ten, Math.pow(1 - (T - t) / L, 1.5) * w); });
       const q = this.still ? 1 : z, w = now.w * (1 - S.intro) * (1 - S.fin * .6); M.w += (w - M.w) * q; M.e += (e - M.e) * (this.still ? 1 : 1 - Math.exp(-dt * 5)); M.ten += (ten - M.ten) * (this.still ? 1 : 1 - Math.exp(-dt * (ten < M.ten ? 9 : 4)));
-      M.kick = since < 6 ? Math.exp(-since * 1.5) * k : 0; if (since < .35 && this.lastDrop !== now.id + at && !this.calm) { this.lastDrop = now.id + at; Object.assign(this.rings[0], { x: .5, y: .5, t: since, k: k * M.st.bend * w }); } if (since > 3) this.lastDrop = '';
+      M.kick = since < 6 ? Math.exp(-since * 1.5) * k : 0;
     }
     this.mus.value = clamp(1 + M.w * M.st.light * ((M.e - .62) * (M.e < .62 ? 1.35 : .85) + M.kick * .38 - M.ten * .12), .34, 1.6); if (this.calm) M.kick *= .3; return M;
   }
@@ -321,8 +328,11 @@ export class Engine {
   }
   bend(F, mu, g) {
     const k = this.calm ? .35 : 1, at = this.active >= 0 && this.S.fin === 0, cx = at && !this.tall ? .5 + this.worlds[this.active].side * .215 : .5, cy = at ? (this.tall ? .68 : .51) : .5;  // a build gives the cover weight: space bends around it
-    this.rings[0].x = cx; this.rings[0].y = cy; const size = (this.phone ? .13 : .16) * (1 + .18 * clamp((g.m - .8) * 2)), well = this.S.fin > 0 ? 0 : mu.w * mu.st.bend * mu.ten * mu.ten * (at ? .26 : .10) * k; F.uMass.value[0].set(g.x, g.y, size * Math.max(0, g.m) * k, ss(.08, .5, g.m)); F.uTime.value.set(this.calm ? 0 : clamp(g.m), this.burst * this.burst * (this.calm ? 0 : 1), 0, this.real); F.uMass.value[1].set(cx, cy, well, 0);
-    this.rings.forEach((q, i) => { q.t += this.still ? 0 : this.dt; const s = q.t > 3 ? 0 : q.k * Math.exp(-q.t * 1.5) * ss(0, .08, q.t + .02); F.uRing.value[i].set(q.x, q.y, .02 + q.t * .85, s * k); });
+    // the pulse leaves from the very centre of the cover on screen, and crosses the artwork first
+    { const r = this.rings[0], A = this.active, W = at && this.worlds[A]; if (W) { const P = (this.pv3 ||= new V3()).copy(W.g.position), D = Math.max(1, this.cam.position.z - P.z); P.project(this.cam); r.x = P.x / 2 + .5; r.y = P.y / 2 + .5; r.size = W.g.scale.x / (2 * D * Math.tan(this.cam.fov * Math.PI / 360)); } else { r.x = cx; r.y = cy; }
+      const s = !W || r.t > 3 ? 0 : r.k * Math.exp(-r.t * 1.1) * ss(0, .05, r.t + .02) * k; this.worlds.forEach((w, i) => w.art.material.uniforms.uPulse.value.set((.02 + r.t * .62) / (r.size || 1), i === A ? s : 0)); }
+     const size = (this.phone ? .13 : .16) * (1 + .18 * clamp((g.m - .8) * 2)), well = this.S.fin > 0 ? 0 : mu.w * mu.st.bend * mu.ten * mu.ten * (at ? .26 : .10) * k; F.uMass.value[0].set(g.x, g.y, size * Math.max(0, g.m) * k, ss(.08, .5, g.m)); F.uTime.value.set(this.calm ? 0 : clamp(g.m), this.burst * this.burst * (this.calm ? 0 : 1), 0, this.real); F.uMass.value[1].set(cx, cy, well, 0);
+    this.rings.forEach((q, i) => { q.t += this.still ? 0 : this.dt; const s = q.t > 3 ? 0 : q.k * Math.exp(-q.t * (i ? 1.5 : 1.1)) * ss(0, .08, q.t + .02); F.uRing.value[i].set(q.x, q.y, .02 + q.t * (i ? .85 : .62), s * k); });
     const T = Math.tan(this.cam.fov * Math.PI / 360); this.hand.value.set((g.x * 2 - 1) * T * this.w / this.h, (g.y * 2 - 1) * T, size * 2 * T, clamp(g.m, -.18, 1) * k);
   }
   hold(x, y) { const g = this.g; if (g.on || !this.feat.hold) return; g.on = true; g.age = 0; g.x = x / innerWidth; g.y = 1 - y / innerHeight; this.trip?.kill(); this.trip = null; this.felt = true; this.on.hold?.(true); }
