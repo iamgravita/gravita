@@ -58,7 +58,7 @@ export function App({ engine, sound }) {
     engine.on.frame = e => {
       const S = e.S, tw = Math.min(1, Math.max(0, e.g.m)); if (tw !== e.tw) { e.tw = tw; document.documentElement.style.setProperty('--tw', tw.toFixed(3)); } show(H, ss(23.5, 26.6, S.d) * S.intro, (27 - S.d) * 22);
       e.worlds.forEach((W, i) => { const s = S.z - W.z; show(panels[i], ss(24, 14.2, s) * ss(6.5, 9, s), (s - 11) * 7 * (s > 14 ? 1 : .35)); });
-      { const s = e.near.length ? Math.max(...e.near) : 0; show(hint.current, e.felt || !e.feat.hold ? 0 : ss(0, 1, 1 - S.intro) * (1 - S.fin) * ss(.12, .0, s) * (S.away > 0 ? 0 : 1)); }
+      { const s = e.near.length ? Math.max(...e.near) : 0; show(hint.current, e.felt || !e.feat.hold ? 0 : ss(0, 1, 1 - S.intro) * ss(.75, .95, S.open) * (1 - S.fin) * ss(.12, .0, s) * (S.away > 0 ? 0 : 1)); }
       show(end, ss(.82, 1, S.fin) * ss(40, 25, S.d)); nav.classList.toggle('in', S.d < 22 || S.z < -10);
       if (bars.current && sound.track) bars.current.parentNode.style.setProperty('--t', sound.cur >= 0 && !sound.held ? sound.pos(sound.cur) / (sound.length(sound.cur) || 1) : sound.track.currentTime / (sound.track.duration || 1)); if (bars.current) bars.current.style.setProperty('--l', sound.on ? .35 + sound.level * 1.1 : .12);
     };

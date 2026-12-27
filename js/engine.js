@@ -7,13 +7,16 @@ const { gsap, ScrollTrigger } = window;
 const V3 = THREE.Vector3, C = h => new THREE.Color(h);
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+// how wide the view opens during the fall, against distance: wide enough to keep the ring of light in sight, then the dark closes over it
+const LENS = [[0, 1.45], [.30, 1.62], [.62, 2.22], [1.10, 2.34], [1.79, 1.90], [2.48, 1.34], [3.05, 1.04], [3.2958, 1], [9, 1]];
+const lens = d => { const x = Math.log(d); let i = 0; while (i < LENS.length - 2 && x > LENS[i + 1][0]) i++; const [a, p] = LENS[i], [b, q] = LENS[i + 1]; const m = k => k <= 0 || k >= LENS.length - 1 ? 0 : (LENS[k + 1][1] - LENS[k - 1][1]) / (LENS[k + 1][0] - LENS[k - 1][0]), h = b - a, t = clamp((x - a) / h), t2 = t * t, t3 = t2 * t; return p * (2 * t3 - 3 * t2 + 1) + h * m(i) * (t3 - 2 * t2 + t) + q * (3 * t2 - 2 * t3) + h * m(i + 1) * (t3 - t2); };
 const WHITE = C('#ffffff');
 const LEG = 1600;                       // distance between songs
 const LONG = { earth: 4.6 };            // some worlds lie farther out: how many times the usual distance and scroll
 const GLASS = .70;                      // the covers let a little of the scene behind them through
 const FARTHER = 3;                      // and how much longer the scroll there is
 const BASE = ['#080505', '#e0b48c', '#fff1e4'];   // colours outside any song's world
-const LEN = { dive: 125, travel: 150, dwell: 95, leave: 105, end: 100, rest: 40, jump: 74 };  // scroll length, in % of screen height
+const LEN = { dive: 165, travel: 150, dwell: 95, leave: 105, end: 100, rest: 40, jump: 74 };  // scroll length, in % of screen height
 
 export class Engine {
   constructor(canvas, data, sound, view) {
@@ -24,7 +27,7 @@ export class Engine {
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false });
     this.r.autoClear = false; this.r.outputColorSpace = THREE.LinearSRGBColorSpace;
-    this.S = { z: 0, d: 27, inc: .105, intro: 1, fin: 0, shift: 1, away: 0, hyper: 0 }; this.calmE = 0; this.way = 1;
+    this.S = { z: 0, d: 27, inc: .105, intro: 1, fin: 0, shift: 1, away: 0, hyper: 0, open: 1 }; this.calmE = 0; this.way = 1;
     this.flow = 0; this.rise = 0; this.burst = 0; this.feat = { hold: true, score: true, pulse: true, light: true, poster: true, ...data.features };
     this.I = { fade: 0, stars: 0, disc: 0 };       // opening reveal, played once by time
     this.pt = { x: 0, y: 0, tx: 0, ty: 0 }; this.v = 0; this.t = 0; this.active = -1; this.on = {};
@@ -60,7 +63,7 @@ export class Engine {
       this.phone ? tl.load(s.cover.replace(/\.jpg$/, '-m.webp'), got, undefined, big) : big(); })));
     // the opening only waits for the first region; the others arrive while it plays
     const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
-    const blk = blank; this.earthMaps = { day: { value: blk }, dayR: { value: blk }, night: { value: blk }, nightR: { value: blk }, has: { value: 0 }, lon: { value: 0 } };
+    const blk = blank; this.earthMaps = { day: { value: blk }, dayR: { value: blk }, night: { value: blk }, nightR: { value: blk }, cl: { value: blk }, has: { value: 0 }, lon: { value: 0 } };
     this.shot = {}; for (const k in SKIES) this.shot[k] = { value: blank, on: 0 };
     const first = [this.songs[0].world, 'field'], small = this.mobile && !this.still || innerWidth * devicePixelRatio < 1300;
     const fetchSky = k => k === 'earth' ? this.loadEarth() : new Promise(ok => { const q = SKIES[k], one = k === 'field'; tl.load(`sky/${q.file || k}${small && !one ? '-m' : ''}.webp`, async t => { await this.calmly(t.image);
@@ -82,7 +85,7 @@ export class Engine {
     // distant stars, real galaxies, flying stars
     this.holeRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, type: THREE.HalfFloatType });
     this.holeBlit = raw(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat(G.QUAD_VS, G.HOLE_BLIT, { uM: this.holeRT.texture }, { transparent: true, depthWrite: false, depthTest: false }))); this.holeBlit.renderOrder = -19;
-    this.holeMat = this.mat(G.QUAD_VS, G.HOLE_FS(this.mobile ? 92 : 150), { uRes: new THREE.Vector2(), uShift: new THREE.Vector2(), uPt: new THREE.Vector2(), uD: 27, uInc: .1, uRoll: -.30, uStars: 1, uDisc: 1, uFov: .5 });
+    this.holeMat = this.mat(G.QUAD_VS, G.HOLE_FS(this.mobile ? 92 : 150), { uRes: new THREE.Vector2(), uShift: new THREE.Vector2(), uPt: new THREE.Vector2(), uD: 27, uInc: .1, uRoll: -.30, uStars: 1, uDisc: 1, uFov: .5, uFall: 0 });
     const roll = new V3(0, 0, 1), R = this.rnd, nf = this.mobile ? 5200 : 11000, fp = new Float32Array(nf * 3), fs = new Float32Array(nf * 4);
     for (let i = 0; i < nf; i++) { let z = R() * 2 - 1; const a = R() * 6.2832; if (i % 5 < 3) z = (R() + R() + R() - 1.5) * .34;  // three in five lie along the galactic band
       const q = Math.sqrt(1 - z * z), v = new V3(q * Math.cos(a), z, q * Math.sin(a)).applyAxisAngle(roll, .5); fp.set([v.x, v.y, v.z], i * 3); fs.set([Math.pow(R(), 7), R(), R(), R()], i * 4); }
@@ -125,7 +128,7 @@ export class Engine {
       E.lon.value = (first * 45 + 90 - 180) * Math.PI / 180;
       const [d, n] = await Promise.all(['day', 'night'].map(img)); E.day.value = await tex(d); E.night.value = await tex(n, true);
       for (const [k, to] of [['day', 'dayR'], ['night', 'nightR']]) { const s = await Promise.all([0, 1, 2, 3].map(i => img(k + ((first + i) % 8 + 8) % 8))), c = document.createElement('canvas'); c.width = 3840; c.height = s[0].naturalHeight; const x = c.getContext('2d'); for (let i = 0; i < 4; i++) { await this.calmly(s[i]); x.drawImage(s[i], i * 960, 0); } const t = await tex(c, k === 'night'); t.wrapS = THREE.ClampToEdgeWrapping; E[to].value = t; }
-      E.has.value = 1;
+      E.has.value = 1; E.cl.value = await tex(await img(this.mobile ? 'clouds-m' : 'clouds'), true);
     } catch (e) { console.warn('Earth images', e); }
   }
   // place, turn and light the globe: far away it is the whole planet, up close it is your region from orbit
@@ -172,7 +175,7 @@ export class Engine {
     const nearU = W.near = { value: 0 }, sky = SKIES[s.world] ? s.world : 'tarantula', q = SKIES[sky]; W.sky = q;
     if (sky === 'earth') {
       const g = new THREE.Group(), sp = new THREE.SphereGeometry(1, 256, 192), top = 1.024, L = new V3(0, 1, 0), G3 = new THREE.Matrix3(), at = place(), E = this.earthMaps;
-      const globe = new THREE.Mesh(sp, this.mat(G.MESH_VS, G.EARTH_FS, { uL: L, uG: G3, uDay: E.day, uDayR: E.dayR, uNig: E.night, uNigR: E.nightR, uHas: E.has, uLon: E.lon, uNear: nearU, uRes: this.uRes, uText: this.uText })); g.add(globe);
+      const globe = new THREE.Mesh(sp, this.mat(G.MESH_VS, G.EARTH_FS, { uL: L, uG: G3, uDay: E.day, uDayR: E.dayR, uNig: E.night, uNigR: E.nightR, uCl: E.cl, uHas: E.has, uLon: E.lon, uNear: nearU, uRes: this.uRes, uText: this.uText })); g.add(globe);
       const air = new THREE.Mesh(sp, this.add(G.MESH_VS, G.AIR_FS, { uL: L, uTop: Math.sqrt(1 - 1 / (top * top)) }, { side: THREE.BackSide })); air.scale.setScalar(top); g.add(air); g.scale.setScalar(1000);
       const it = put(g, 0, -980, z, 2900); it.back = 760; it.solid = false; it.keep = true;
       const sun = new THREE.Mesh(this.pl1 ||= new THREE.PlaneGeometry(1, 1), this.add(G.BILL_VS, G.SUN_FS, {})); sun.scale.setScalar(2600); sun.frustumCulled = false; put(sun, 0, 0, z, 2900).back = 760;
@@ -191,12 +194,15 @@ export class Engine {
   // ── The journey: one GSAP timeline, scrubbed by ScrollTrigger ────────────
   route(track) {
     const S = this.S, n = this.n, tl = this.tl = gsap.timeline({ paused: true, defaults: { ease: 'none' } });
-    tl.to(S, { d: 1.35, duration: LEN.dive - 5, ease: 'power2.in' }, 5).to(S, { shift: 0, duration: 70, ease: 'power1.inOut' }, 15).to(S, { inc: .02, duration: LEN.dive - 5 }, 5);
+    // the fall: distance shrinks by the same share with every step, so the hole grows steadily to the end;
+    // the path lifts over the disc, crosses its inner edge and goes straight down
+    const fall = x => 1 - (27 * Math.exp(-2.9957 * Math.pow(x, 1.55)) - 1.35) / 25.65;
+    tl.to(S, { d: 1.35, duration: LEN.dive - 5, ease: fall }, 5).to(S, { shift: 0, duration: 78, ease: 'sine.inOut' }, 12).to(S, { inc: .30, duration: 88, ease: 'sine.inOut' }, 30).to(S, { inc: .16, duration: LEN.dive - 118, ease: 'sine.inOut' }, 118);
     // each leg starts and ends at the drift speed, with no jolt where a song begins
     const S7 = x => x * x * x * x * (35 - 84 * x + 70 * x * x - 20 * x * x * x), glide = x => .0042 * x + .9958 * S7(x);
     // the long way to Earth: up to light speed early, back down before the planet fills the sky, then a slow arrival
     const arrive = (() => { const N = 600, a = [0]; for (let i = 0; i < N; i++) { const x = (i + .5) / N, r = 1 - x; a.push(a[i] + .012 + ss(0, .17, x) * (1 - ss(.30, .52, x)) + .30 * ss(.2, .45, x) * r * r * (3 - 2 * r) * 1.6); } return x => { const q = clamp(x) * N, i = Math.min(N - 1, q | 0); return (a[i] + (a[i + 1] - a[i]) * (q - i)) / a[N]; }; })();
-    let t = LEN.dive; this.stops = []; this.legs = []; tl.to(S, { intro: 0, duration: 12 }, t);
+    let t = LEN.dive; this.stops = []; this.legs = []; tl.to(S, { intro: 0, duration: 4 }, t + 3).fromTo(S, { open: 0 }, { open: 1, duration: 74, ease: 'none', immediateRender: false }, t + 7);
     for (let i = 0; i < n; i++) {
       const z = this.zs[i + 1], long = LEN.travel * (LONG[this.songs[i].world] ? FARTHER : 1); tl.to(S, { z: z + 13.2, duration: long, ease: this.songs[i].world === 'earth' ? arrive : glide }, t); this.legs.push([t, t + long]); t += long;
       this.stops.push(t + LEN.dwell * .4); tl.to(S, { z: z + 9, duration: LEN.dwell }, t); t += LEN.dwell;
@@ -247,7 +253,7 @@ export class Engine {
     for (let i = 1; i <= N; i++) { const a = Math.max(2, W >> i), b = Math.max(2, H >> i); this.down.push(new THREE.WebGLRenderTarget(a, b, o)); if (i < N) this.up.push(new THREE.WebGLRenderTarget(a, b, o)); }
     this.dm ||= new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.DOWN_FS, uniforms: { uM: { value: null }, uPx: { value: new THREE.Vector2() }, uTh: { value: 0 } }, depthTest: false });
     this.um ||= new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.UP_FS, uniforms: { uM: { value: null }, uPx: { value: new THREE.Vector2() }, uK: { value: 1 } }, depthTest: false, blending: THREE.AdditiveBlending, transparent: true });
-    this.fm ||= new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.FINAL_FS(this.mobile ? 8 : 14), depthTest: false, uniforms: { uM: { value: null }, uG: { value: null }, uVan: { value: new THREE.Vector2(.5, .5) }, uAsp: { value: 1 }, uWarp: { value: 0 }, uT: this.tick, uFade: { value: 1 }, uBloom: { value: .5 }, uSharp: { value: .45 }, uTint: { value: C('#ffffff') }, uMass: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uRing: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uTime: { value: new THREE.Vector4() }, uNM: { value: this.noiseMip } } });
+    this.fm ||= new THREE.ShaderMaterial({ vertexShader: G.QUAD_VS, fragmentShader: G.FINAL_FS(this.mobile ? 8 : 14), depthTest: false, uniforms: { uM: { value: null }, uG: { value: null }, uVan: { value: new THREE.Vector2(.5, .5) }, uAsp: { value: 1 }, uWarp: { value: 0 }, uT: this.tick, uFade: { value: 1 }, uBloom: { value: .5 }, uSharp: { value: .45 }, uTint: { value: C('#ffffff') }, uMass: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uRing: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uTime: { value: new THREE.Vector4() }, uOpen: { value: new THREE.Vector2(9, 1) }, uNM: { value: this.noiseMip } } });
     this.fm.uniforms.uAsp.value = w / h; this.uH.value = H; this.field.material.uniforms.uAsp.value = w / h; this.uText.value.set(...(this.tall ? [.5, .16, .95, .40] : [.5, .5, .34, .42])); this.far.material.uniforms.uPR.value = Math.max(1, pr) * (h > 700 ? 1 : .85); this.warp.material.uniforms.uRes.value.set(W, H);
     // artwork: beside the text on wide screens, above it on tall ones
     const hh = Math.tan(this.fov0 * Math.PI / 360) * 11, hw = hh * w / h;
@@ -317,11 +323,11 @@ export class Engine {
     // render
     const R = this.r;
     this.holeBlit.visible = hole > .002;
-    if (hole > .002) { const h = U(this.holeMat); h.uD.value = S.d; h.uInc.value = S.inc; const open = !(S.fin > 0); h.uFov.value = Math.tan(this.fov0 * Math.PI / 360) * (open ? (this.tall ? .62 : .42 * Math.max(1, 1.5 / (this.w / this.h))) : 1); h.uPt.value.set(p.x, p.y); const asp = this.w / this.h; h.uShift.value.set(open ? (this.tall ? asp * .42 : asp * .70) * S.shift : 0, (open ? (this.tall ? .34 : .17) : (this.tall ? .25 : .23)) * S.shift); h.uStars.value = I.stars; h.uDisc.value = I.disc * (S.fin > 0 ? .85 : 1); h.uD.value *= S.fin > 0 ? (this.tall ? 1.35 : 1) : (this.tall ? .92 : .92); U(this.holeBlit.material).uO.value = hole; if (!this.mobile || this.still || Math.abs(this.pv) > 1e-5 || I.disc < 1 || (this.odd = !this.odd)) this.pass(this.holeMat, this.holeRT); }
+    if (hole > .002) { const h = U(this.holeMat); h.uD.value = S.d; h.uInc.value = S.inc; const open = !(S.fin > 0); const fl = open ? ss(24, 9, S.d) : 0; h.uFall.value = fl; h.uFov.value = Math.tan(this.fov0 * Math.PI / 360) * (open ? (this.tall ? .62 : .42 * Math.max(1, 1.5 / (this.w / this.h))) * lens(S.d) : 1); h.uPt.value.set(p.x, p.y); const asp = this.w / this.h; h.uShift.value.set(open ? (this.tall ? asp * .42 : asp * .70) * S.shift : 0, (open ? (this.tall ? .34 : .17) : (this.tall ? .25 : .23)) * S.shift); h.uStars.value = I.stars; h.uDisc.value = I.disc * (S.fin > 0 ? .85 : 1); h.uD.value *= S.fin > 0 ? (this.tall ? 1.35 : 1) : (this.tall ? .92 : .92); U(this.holeBlit.material).uO.value = hole; if (!this.mobile || this.still || Math.abs(this.pv) > 1e-5 || I.disc < 1 || (this.odd = !this.odd)) this.pass(this.holeMat, this.holeRT); }
     R.setRenderTarget(this.rt); R.clear(); R.render(this.scene, cam);
     let src = this.rt; this.down.forEach((d, i) => { const m = U(this.dm); m.uM.value = src.texture; m.uPx.value.set(1 / src.width, 1 / src.height); m.uTh.value = i ? 0 : .85; this.pass(this.dm, d); src = d; });
     for (let i = this.up.length - 1; i >= 0; i--) { const a = this.up[i], m = U(this.dm); m.uM.value = this.down[i].texture; m.uPx.value.set(0, 0); m.uTh.value = 0; this.pass(this.dm, a); const u = U(this.um); u.uM.value = src.texture; u.uPx.value.set(.5 / src.width, .5 / src.height); u.uK.value = .92; this.pass(this.um, a); src = a; }
-    const F = U(this.fm); F.uM.value = this.rt.texture; F.uG.value = src.texture; F.uWarp.value = ss(.10, 1, speed) * space; F.uFade.value = I.fade; F.uTint.value.copy(this.cur[1]).lerp(WHITE, .45); F.uSharp.value = .45 * space - .12 * hole; F.uBloom.value = hole > .5 ? .095 + bt * .06 : .07 + bt * .02 + mu.kick * mu.w * .05; this.bend(F, mu, gr); this.pass(this.fm, null);
+    const F = U(this.fm); F.uM.value = this.rt.texture; F.uG.value = src.texture; F.uWarp.value = ss(.10, 1, speed) * space; { const o = S.fin > 0 || S.intro > .5 ? 1 : S.open; F.uOpen.value.set(o >= 1 ? 9 : .002 + 1.55 * Math.pow(o, 2.1), ss(.42, .97, o)); } F.uFade.value = I.fade; F.uTint.value.copy(this.cur[1]).lerp(WHITE, .45); F.uSharp.value = .45 * space - .12 * hole; F.uBloom.value = hole > .5 ? .095 + bt * .06 : .07 + bt * .02 + mu.kick * mu.w * .05; this.bend(F, mu, gr); this.pass(this.fm, null);
     // the artwork goes on last, straight to the screen: no blur, bloom, grain or stars over it
     const sl = this.worlds.filter(W => W.slab.visible).sort((a, b) => a.slab.position.z - b.slab.position.z); sl.forEach((W, i) => { W.slab.children[0].renderOrder = i * 2; W.slab.children[1].renderOrder = i * 2 + 1; }); if (sl.length && I.fade > .5) R.render(this.front, cam);
     this.on.frame?.(this);
@@ -362,7 +368,7 @@ export class Engine {
   // one still picture of a world, any size, drawn into a canvas the caller owns
   portrait(i, W, H, x) {
     const S = { ...this.S }, k = { pr: this.pr, sharp: this.sharp, hq: this.hq, still: this.still, v: this.v, lz: this.lz, fade: this.I.fade, m: this.g.m, act: this.active, burst: this.burst }, fr = this.on.frame, rg = this.rings.map(q => q.k); this.on.frame = null;
-    this.force = [W / 2, H / 2]; this.pr = this.sharp = 2; this.still = true; this.fake = null; Object.assign(this.S, { z: this.zs[i + 1] + 11, intro: 0, fin: 0, away: 0, hyper: 0, d: 1.35 }); this.v = 0; this.lz = undefined; this.I.fade = 1; this.g.m = 0; this.burst = 0; this.rings.forEach(q => { q.k = 0; });
+    this.force = [W / 2, H / 2]; this.pr = this.sharp = 2; this.still = true; this.fake = null; Object.assign(this.S, { z: this.zs[i + 1] + 11, intro: 0, fin: 0, away: 0, hyper: 0, open: 1, d: 1.35 }); this.v = 0; this.lz = undefined; this.I.fade = 1; this.g.m = 0; this.burst = 0; this.rings.forEach(q => { q.k = 0; });
     this.near.fill(0); try { this.resize(); this.lay.y -= this.lay.s * .10; this.lay.s *= .94; this.frame(0); this.frame(0); x.drawImage(this.canvas, 0, 0, W, H); }
     finally { this.force = null; Object.assign(this.S, S); Object.assign(this, { pr: k.pr, sharp: k.sharp, still: k.still, v: k.v, lz: k.lz }); this.I.fade = k.fade; this.g.m = k.m; this.burst = k.burst; this.rings.forEach((q, j) => { q.k = rg[j]; }); this.on.frame = fr; this.resize(); this.frame(0); }
   }

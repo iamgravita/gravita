@@ -22,7 +22,7 @@ export const SKIES = {
     size: [1, 1.007], wide: [4, 120, -640, 1040, .5], tall: [0, 190, -700, 930, 0], depth: .03, core: .05, light: 1.35, tilt: [-.30, .16] },
   phantom: { file: 'm74', name: 'Phantom Galaxy', far: '32 million light years from Earth', url: W + 'potm2208a/', credit: 'ESA/Webb, NASA & CSA, J. Lee and the PHANGS-JWST Team. Acknowledgement: J. Schmidt',
     size: [1.7485, 1], wide: [-22, 152, -640, 880, 0], tall: [30, 330, -700, 1000, 0], depth: .05, core: -.12, light: 1.1, tilt: [-.08, -.06] },
-  earth: { name: 'Earth right now', far: 'lit by the real sun, over your part of the world', url: 'https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/', credit: 'NASA Earth Observatory. Blue Marble by Reto Stöckli; city lights by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román (NASA GSFC)' },
+  earth: { name: 'Earth right now', far: 'lit by the real sun, over your part of the world', url: 'https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/', credit: 'NASA Earth Observatory. Blue Marble by Reto Stöckli; city lights by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román (NASA GSFC); clouds by Tom Patterson from NASA imagery' },
   field: { name: "Webb's First Deep Field", far: 'the distant galaxies and bright stars', url: W + 'weic2209a/', credit: 'NASA, ESA, CSA, and STScI' },
 };
 // regions you pass between songs, in order: [region, side, x, y, size, distance along the way, turn]
